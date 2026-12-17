@@ -91,6 +91,52 @@ const Paper = (() => {
     }
     return bars.length > 1 ? { head, bars, lines: lines.length } : null;
   };
+  // 절 고르기. 보표 한 단 아래의 w: 줄이 차례로 1절, 2절, …이다.
+  const systems = L => { const out = []; L.forEach((l, i) => { if (/^w:/.test(l)) out[out.length - 1]?.w.push(i); else if (l.trim() && !/^([A-Za-z]:|%)/.test(l)) out.push({ i, w: [] }); }); return out; };
+  const verses = abc => Math.max(0, ...systems((abc || '').split('\n')).map(s => s.w.length));
+  // 가사 한 줄을 음표마다 한 칸으로 편다. 빈 칸은 *
+  const spread = (music, line) => {
+    const bars = []; let n = 0, any = false;
+    for (const t of music.matchAll(TOK)) {
+      if (t[1]) { if (any) bars.push(n); n = 0; any = false; continue; }
+      if (t[0].trim()) any = true;
+      if (/^(\[[^\]:]*\]|[\^_=]*[A-Ga-g])/.test(t[0])) n++;
+    }
+    if (any) bars.push(n);
+    const q = line.match(/[^\s\-_*|]+-?|[-_*|]/g) || [], out = []; let i = 0;
+    for (const b of bars) { let k = 0; while (k < b && i < q.length && q[i] !== '|') { out.push(q[i++]); k++; } while (k++ < b) out.push('*'); if (q[i] === '|') i++; }
+    return out;
+  };
+  const pickVerses = (abc, keep) => {
+    const L = (abc || '').split('\n'), sys = systems(L), max = verses(abc), on = (keep || []).map(v => v - 1).filter(v => v >= 0 && v < max).sort((a, b) => a - b);
+    if (max < 2 || !on.length || on.length === max) return abc;
+    for (const s of sys) s.t = s.w.map(i => spread(L[s.i], L[i].slice(2)));
+    // 후렴처럼 첫 줄에만 적힌 가사는 모든 절이 함께 부른다
+    const solo = (s, j) => s.t.length > 0 && s.t[0][j] !== '*' && s.t.slice(1).every(t => t[j] === '*'), named = new Set(), gone = new Set();
+    sys.forEach((s, k) => {
+      const have = on.filter(v => v < s.w.length); if (s.w.length < 2 || !have.length) return;
+      if (have[0] > 0) for (let j = 0, len = s.t[0].length; j < len; j++) {
+        if (!solo(s, j)) continue;
+        let e = j; while (e < len && solo(s, e)) e++;
+        if (e - j > 2 || (e === len && sys[k + 1] && solo(sys[k + 1], 0))) for (let x = j; x < e; x++) s.t[have[0]][x] = s.t[0][x];
+        j = e;
+      }
+      s.w.forEach((i, v) => {
+        if (!have.includes(v)) { gone.add(i); return; }
+        const t = s.t[v], f = t.findIndex(x => !/^[*_-]$/.test(x));
+        if (f >= 0 && !named.has(v)) { named.add(v); if (!/^\d/.test(t[f])) t[f] = (v + 1) + '.~' + t[f]; }
+        L[i] = 'w: ' + t.join(' ');
+      });
+    });
+    return L.filter((_, i) => !gone.has(i)).join('\n');
+  };
+  // 코드+가사는 "# V2"나 "# 2절"로 시작하는 구간이 한 절이다
+  const headVerses = l => /^#/.test(l) ? [...l.matchAll(/\bV(?:erse)?\.?\s*(\d)|(\d)\s*절/gi)].map(m => +(m[1] || m[2])) : [];
+  const chartVerses = t => [...new Set((t || '').split('\n').flatMap(headVerses))].sort((a, b) => a - b);
+  const pickChart = (t, keep) => {
+    if (!keep?.length || !chartVerses(t).some(v => keep.includes(v))) return t;
+    let on = true; return t.split('\n').filter(l => { if (/^#/.test(l)) { const v = headVerses(l); on = !v.length || v.some(x => keep.includes(x)); } return on; }).join('\n');
+  };
   // 마디를 n줄로 고르게 나눈다. 원본에서 줄이 바뀌던 자리를 먼저 고른다.
   const rows = (T, n) => {
     const B = T.bars, N = B.length, sum = [0]; B.forEach((b, i) => sum.push(sum[i] + b.k + 1.5 + (b.m.match(/"/g) || []).length * .3));
@@ -347,5 +393,5 @@ const Paper = (() => {
     pages.forEach((p, i) => text(p.cv.getContext('2d'), (i + 1) + ' / ' + pages.length, L.w / 2, L.h - 12, 12, { c: SOFT, a: 'center' }));
     return { pages, L, units };
   };
-  return { page, colsOf, widthsOf, place, barsOf, rows, render, checkBars, engrave, loadImg, dateText };
+  return { page, colsOf, widthsOf, place, barsOf, rows, verses, pickVerses, chartVerses, pickChart, render, checkBars, engrave, loadImg, dateText };
 })();
