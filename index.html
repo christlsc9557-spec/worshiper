@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>찬양콘티 만들기</title>
+<meta name="description" content="로그인 없이 쓰는 무료 찬양콘티 앱. 악보를 원하는 키로 바꾸고, A3 한 장에 여러 곡을 배치해 PDF로 저장합니다.">
+<meta property="og:title" content="찬양콘티 만들기">
+<meta property="og:description" content="키 변경, 송폼, A3 배치, PDF 저장까지. 로그인 없이 무료로 씁니다.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#6a1733">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-title" content="찬양콘티">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>찬양콘티</h1>
+  <select id="pick" aria-label="콘티 선택"></select>
+  <button id="new" class="ghost">새 콘티</button>
+  <span id="state" role="status"></span>
+  <button id="inst" class="ghost">앱 설치</button>
+  <button id="pdf" class="mark">PDF 저장</button>
+</header>
+<nav id="tabs"><button data-t="edit" aria-pressed="true">편집</button><button data-t="view" aria-pressed="false">미리보기</button></nav>
+<main data-t="edit">
+  <section id="edit" aria-label="콘티 편집">
+    <div id="modes" class="seg"><button data-m="songs" aria-pressed="true">예배와 곡</button><button data-m="paper" aria-pressed="false">용지와 크기</button></div>
+    <div id="paper" hidden></div>
+    <div id="songs">
+    <div id="info"></div>
+    <h2>곡 순서</h2>
+    <ol id="list"></ol>
+    <div id="add">
+      <button data-add="sheet" class="mark">악보 올리기</button>
+      <button data-add="tube">유튜브 링크</button>
+      <button data-add="lib">보관함</button>
+      <button data-add="blank">직접 입력</button>
+    </div>
+    <div class="acts"><button id="send">파일로 보내기</button><button id="recv">파일 불러오기</button><input id="recvf" type="file" accept=".json,application/json" hidden></div>
+    <button id="delconti" class="link">이 콘티 삭제</button>
+    </div>
+  </section>
+  <section id="view" aria-label="콘티 미리보기"><div id="tools"><button id="bigopen">크게 보기</button><button id="fitreset" hidden>가로·세로 자동으로</button></div><p class="hint" id="how">↔는 단의 가로, ↕는 곡의 세로입니다. 끌면 악보가 그 크기에 맞춰집니다.</p><div id="pages"><p>악보를 그리는 중입니다.</p></div></section>
+</main>
+<dialog id="dlg" aria-labelledby="dlgt"></dialog>
+<dialog id="big" aria-label="악보 크게 보기"><div id="slides" tabindex="0"></div>
+<div class="bar"><button id="b-prev" aria-label="이전 쪽">이전</button><span id="b-n"></span><button id="b-next" aria-label="다음 쪽">다음</button><button id="b-zoom" aria-pressed="false">확대</button><button id="b-x" class="mark">닫기</button></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script>CONTI_WEB = true</script>
+<script src="https://cdn.jsdelivr.net/npm/abcjs@6.4.4/dist/abcjs-basic-min.js"></script>
+<script src="core.js"></script>
+<script src="samples.js"></script>
+<script src="paper.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
