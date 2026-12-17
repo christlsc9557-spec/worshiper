@@ -1,6 +1,6 @@
 // 인터넷이 없어도 열리게 한다. 앱 파일은 새 것을 먼저 받고, 안 되면 저장해 둔 것을 쓴다.
-const OWN = 'conti-own-1', LIB = 'conti-lib-1';
-const FILES = ['./', 'index.html', 'style.css', 'core.js', 'samples.js', 'paper.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+const OWN = 'conti-own-2', LIB = 'conti-lib-1';
+const FILES = ['./', 'index.html', 'style.css', 'core.js', 'hymns.js', 'samples.js', 'paper.js', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 const LIBS = [
   'https://cdn.jsdelivr.net/npm/abcjs@6.4.4/dist/abcjs-basic-min.js',
   'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
