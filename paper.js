@@ -301,10 +301,10 @@ const Paper = (() => {
         c.drawImage(s.img, x + (w - s.w * z) / 2, cy, s.w * z, s.h * z); end = cy + s.h * z;
         if (z < .55) warn.push('음표가 많이 작습니다. 미리보기의 손잡이를 끌어 이 곡의 가로나 세로를 늘리세요');
       }
-      else empty('오선보 데이터가 없습니다. 악보를 올려 분석하세요.');
+      else empty(self.CONTI_WEB ? '음표가 아직 없습니다. 악보 수정에서 AI로 읽어 채우세요.' : '오선보 데이터가 없습니다. 악보 수정에서 사진을 올려 분석하세요.');
     } else if (it.view === 'chart') {
       if (it.chart.trim()) { if (!drawChart(c, it.chart, x, cy, w, bh, it.size)) warn.push('가사가 칸을 넘칩니다. 이 곡의 세로나 가로를 늘리세요'); }
-      else empty('코드 악보가 없습니다. 악보를 올리거나 직접 입력하세요.');
+      else empty(self.CONTI_WEB ? '코드가 아직 없습니다. 악보 수정에서 AI로 읽거나 직접 입력하세요.' : '코드 악보가 없습니다. 악보를 올리거나 직접 입력하세요.');
     } else {
       const im = it.imgs || [];
       if (im.length) {

@@ -327,6 +327,7 @@ const drawList = () => {
     ${on ? `<div class="body">
       <div><label for="k-${it.id}">연주할 키</label><div class="keys"><button data-a="down" aria-label="반음 내리기">−</button><select id="k-${it.id}" data-g="key">${opts(Core.keysFor(it.key).map(k => [k, k + (k === s.key ? ' (원키)' : '')]), it.key)}</select><button data-a="up" aria-label="반음 올리기">+</button></div></div>
       <p class="hint" data-h>${hints(it)}</p>
+      ${s.images?.length && !s.abc && !s.chart ? `<div class="warn">이 곡은 악보 사진만 있어 키를 바꿔도 악보가 그대로입니다. 음표와 코드를 글자로 읽어 넣어야 키가 바뀝니다.${WEB ? ' 쓰고 있는 AI 채팅에 사진을 맡겨 읽을 수 있습니다.' : ''} <button data-a="edit" type="button" style="margin-top:8px">${WEB ? 'AI로 악보 읽기' : '악보 다시 분석하기'}</button></div>` : ''}
       <div><label>송폼<input id="m-${it.id}" data-g="form" value="${esc(Core.form(it.form).join(' '))}" placeholder="I V1 C V2 C B C×2 O" autocapitalize="off"></label>
       <div class="pal">${PAL.map(([a, b]) => `<button data-a="tok" data-v="${a}" title="${b}" aria-label="${b} 추가">${a}</button>`).join('')}<button data-a="back" aria-label="마지막 구간 지우기">지우기</button></div></div>
       <div class="seg" role="group" aria-label="악보 종류">${VIEWS.map(([a, b]) => `<button data-a="view" data-v="${a}" aria-pressed="${it.view === a}">${b}</button>`).join('')}</div>
@@ -422,6 +423,7 @@ $('#list').addEventListener('click', e => {
   if (a === 'open') { S.open = S.open === it.id ? null : it.id; drawList(); return; }
   if (a === 'edit') { editor(it.song); return; }
   if (a === 'up' || a === 'down') { it.key = Core.semis(it.key, a === 'up' ? 1 : -1); toStaff(it); }
+  if ((a === 'up' || a === 'down') && !S.songs[it.song]?.abc && !S.songs[it.song]?.chart) toast('이 곡에는 음표와 코드가 아직 없어 악보는 그대로입니다. 곡 아래의 안내를 봐 주세요.');
   if (a === 'tok' || a === 'back') delete it.formAll;
   if (a === 'verse') setVerse(it, +v);
   if (a === 'tok') it.form = [...Core.form(it.form), v].join(' ');
@@ -550,7 +552,7 @@ const drawEditor = () => {
   const s = draft.song, K = [...Core.MAJ, ...Core.MIN].map(k => [k, k]);
   show(`<h2 id="dlgt">${draft.id ? '악보 수정' : '새 곡'}</h2><div class="two"><div class="stack">
     <div id="e-drop" class="drop"><input id="file" type="file" accept="image/*,application/pdf" multiple hidden><button id="e-up" class="mark">악보 사진이나 PDF 고르기</button><p class="hint" style="margin-top:8px">파일을 여기에 끌어다 놓아도 됩니다. 최대 4쪽, ${WEB ? '사진은 이 기기에만 저장됩니다. 음표와 코드는 자동으로 읽지 않습니다.' : 'Claude가 곡명, 키, 송폼, 코드, 멜로디를 읽습니다.'}</p></div>
-    ${WEB ? ASKBOX : ''}
+    ${WEB ? ASKBOX.replace('<details id="e-ask">', `<details id="e-ask"${s.images?.length && !s.abc && !s.chart ? ' open' : ''}>`) : ''}
     <div id="e-st"></div>
     ${s.unsure?.length ? `<div class="warn">확인이 필요한 곳<ul>${s.unsure.map(u => '<li>' + esc(u) + '</li>').join('')}</ul></div>` : ''}
     ${s.sources?.length ? `<p class="hint">참고한 곳: ${s.sources.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u.replace(/^https?:\/\/(www\.)?/, '').split('/')[0])}</a>`).join(', ')}</p>` : ''}
@@ -616,6 +618,7 @@ const sheet = async files => {
     catch (e) { console.warn('upload', e); toast('원본 사진은 보관하지 못했습니다(' + (e?.code || '오류') + '). 악보 분석은 계속합니다.'); }
     if (draft !== d) return null;
     d.song.images = ids; d.dirty = true; drawSrc();
+    if (WEB && $('#e-ask')) { $('#e-ask').open = true; $('#e-ask').scrollIntoView({ block: 'nearest' }); toast('사진을 넣었습니다. 키를 바꾸려면 AI로 악보를 읽어 채워 주세요.'); }
     return WEB ? null : readSheet(srcs, signal);
   });
   if (!r || draft !== d) return;
@@ -624,6 +627,7 @@ const sheet = async files => {
 const keep = () => {
   const { id, song } = draft, old = id && S.songs[id];
   if (!song.title.trim()) { $('#e-title').focus(); toast('곡명을 적어 주세요.'); return; }
+  const only = song.images?.length && !song.abc && !song.chart;
   const nid = id || uid(); S.songs[nid] = song; save('songs', nid);
   if (id) {
     // 악보의 키를 바로잡으면 원키로 연주하던 곡도 함께 따라간다
@@ -632,6 +636,7 @@ const keep = () => {
     if (!old.abc && !old.chart && !old.images?.length) for (const [cid, c] of Object.entries(S.contis)) for (const it of c.items) if (it.song === id) { it.view = item(id).view; it.form ||= song.form; save('contis', cid); }
     close(); drawList(); draw();
   } else { close(); addItem(nid); }
+  if (only) toast('악보 사진만 저장했습니다. 키를 바꾸려면 음표와 코드를 읽어 넣어야 합니다.');
 };
 
 /* 설교문으로 찬양 추천 */
