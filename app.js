@@ -202,9 +202,10 @@ const aiDlg = () => {
   const c = AI.load() || { p: 'gemini', key: '', model: AI.P.gemini.models[0] };
   const pane = p => `<label>모델<select id="ai-m">${opts(AI.P[p].models.map(m => [m, m + (m === AI.P[p].models[0] ? ' (기본)' : '')]), c.p === p ? c.model : AI.P[p].models[0])}</select></label>`;
   show(`<h2 id="dlgt">AI 연결</h2><div class="stack">
-  <p class="hint">내 AI 키를 한 번 넣어 두면, 악보 사진을 올릴 때 바로 음표와 코드를 읽고 설교문 추천과 유튜브 곡 정보도 이 앱 안에서 받습니다. 키가 없으면 지금처럼 요청 글을 복사해 쓰면 됩니다.</p>
-  <div class="seg" role="group" aria-label="AI 서비스">${Object.entries(AI.P).map(([k, v]) => `<button type="button" data-p="${k}" aria-pressed="${c.p === k}">${v.name}</button>`).join('')}</div>
+  <p class="hint">내 AI 키를 한 번 넣어 두면, 악보 사진을 올릴 때 바로 음표와 코드를 읽고 설교문 추천과 유튜브 곡 정보도 이 앱 안에서 받습니다. 키 없이도 악보 화면의 'ChatGPT 열기' 같은 단추로 쓰고 있는 AI에 맡길 수 있습니다.</p>
+  <div class="seg" role="group" aria-label="AI 서비스">${Object.entries(AI.P).map(([k, v]) => `<button type="button" data-p="${k}" aria-pressed="${c.p === k}">${v.name}${k === 'gemini' ? ' (무료로 시작)' : ''}</button>`).join('')}</div>
   <div id="ai-how"></div>
+  <button id="ai-paste" type="button" class="mark">키 붙여넣기</button>
   <label>API 키<input id="ai-key" type="password" autocomplete="off" spellcheck="false" value="${esc(c.key)}" placeholder="여기에 붙여 넣기"></label>
   <div id="ai-mbox">${pane(c.p)}</div>
   <div id="ai-st" role="status"></div>
@@ -213,10 +214,17 @@ const aiDlg = () => {
   let p = c.p;
   const how = () => {
     $('#ai-how').innerHTML = p === 'gemini'
-      ? `<ol><li><a href="${AI.P.gemini.get}" target="_blank" rel="noopener">Google AI Studio</a>를 열고 Google 계정으로 로그인합니다.</li><li><b>API 키 만들기</b>(Create API key)를 누르고 키를 복사합니다.</li><li>아래 칸에 붙여 넣고 <b>확인하고 저장</b>을 누릅니다.</li></ol><p class="hint">무료로 쓸 수 있는 한도가 있습니다. 무료로 쓰면 Google이 보낸 자료를 서비스 개선에 쓸 수 있으니, 한도와 조건은 AI Studio에서 확인해 주세요.</p>`
+      ? `<p class="hint">Google 계정만 있으면 됩니다.</p><ol><li>아래 단추로 키 화면을 열고 Google 계정으로 로그인합니다.<span class="apps"><a href="${AI.P.gemini.get}" target="_blank" rel="noopener">Google에서 키 받기</a></span></li><li><b>API 키 만들기</b>(Create API key)를 누르고, 나온 키 옆의 복사 단추를 누릅니다.</li><li>이 탭으로 돌아와 <b>키 붙여넣기</b>를 누르면 바로 확인하고 저장합니다.</li></ol><p class="hint">무료로 쓸 수 있는 한도가 있습니다. 무료로 쓰면 Google이 보낸 자료를 서비스 개선에 쓸 수 있으니, 한도와 조건은 AI Studio에서 확인해 주세요.</p>`
       : `<ol><li><a href="${AI.P.claude.get}" target="_blank" rel="noopener">Claude 개발자 콘솔</a>에 가입하고 결제 수단이나 크레딧을 등록합니다.</li><li><b>API Keys</b>에서 새 키를 만들고 복사합니다.</li><li>아래 칸에 붙여 넣고 <b>확인하고 저장</b>을 누릅니다.</li></ol><p class="hint">claude.ai 구독과는 별도로, 쓴 만큼 요금이 듭니다.</p>`;
   };
   how(); $('#x').onclick = close;
+  const auto = () => { if ($('#ai-key').value.trim().length >= 20) $('#ai-ok').click(); };
+  $('#ai-key').addEventListener('paste', () => setTimeout(auto, 50));
+  $('#ai-paste').onclick = async () => {
+    let t = ''; try { t = (await navigator.clipboard.readText()).trim(); } catch { /* 아래 */ }
+    if (!t) { $('#ai-key').focus(); toast('붙여 넣지 못했습니다. 키 칸을 길게 누르거나 Ctrl+V로 붙여 넣어 주세요.'); return; }
+    $('#ai-key').value = t; auto();
+  };
   dlg.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { p = b.dataset.p; dlg.querySelectorAll('[data-p]').forEach(x => x.setAttribute('aria-pressed', x === b)); $('#ai-mbox').innerHTML = pane(p); how(); });
   if ($('#ai-del')) $('#ai-del').onclick = () => { AI.set(null); close(); toast('키를 지웠습니다. 이제 요청 글을 복사하는 방식으로 씁니다.'); all(); };
   $('#ai-ok').onclick = async () => {
@@ -650,9 +658,32 @@ const editor = (id, from) => {
   draft = { id, song: clone(from || S.songs[id] || blank()), dirty: !!from };
   drawEditor();
 };
-const ASKBOX = `<details id="e-ask"><summary>쓰고 있는 AI로 악보 읽기</summary><div class="stack"><p class="hint">사진 속 악보의 키를 바꾸려면 음표와 코드가 글자로 들어와야 합니다. ChatGPT, Gemini, Claude처럼 쓰고 있는 AI 채팅에 맡길 수 있습니다.</p>
-  <ol><li>요청 글을 복사합니다. <button id="a-copy" type="button">요청 글 복사</button></li><li>AI 채팅에 악보 사진을 올리고 요청 글을 붙여 넣습니다.</li><li>받은 답을 모두 복사해 아래에 붙여 넣습니다.</li></ol>
+const ASKBOX = () => `<details id="e-ask"><summary>쓰고 있는 AI로 악보 읽기</summary><div class="stack"><p class="hint">사진 속 악보의 키를 바꾸려면 음표와 코드가 글자로 들어와야 합니다. ChatGPT, Gemini, Claude처럼 쓰고 있는 AI 채팅에 맡길 수 있습니다.</p>
+  <ol><li>쓰는 AI를 누르면 요청 글이 복사되고 그 AI가 새 탭이나 앱으로 열립니다.${appLinks('sheet')}</li><li>로그인한 뒤 악보 사진을 올리고, 입력칸에 붙여 넣어(길게 누르기 또는 Ctrl+V) 보냅니다.</li><li>답이 나오면 답 아래의 복사 단추를 누르고, 이 탭으로 돌아와 <b>답 붙여넣기</b>를 누릅니다.</li></ol>
+  <button type="button" class="mark" data-paste="a-text" data-then="a-go">답 붙여넣기</button><p class="hint">다른 AI를 쓰면 <button id="a-copy" type="button" class="link">요청 글만 복사</button>해서 쓰세요.</p>
   <label>AI의 답<textarea id="a-text" class="code" rows="4" spellcheck="false"></textarea></label><button id="a-go" type="button">악보에 채우기</button><p class="hint">AI마다 정확도가 다릅니다. 채운 뒤 원본과 꼭 비교해 주세요.</p></div></details>`;
+// 쓰는 AI를 새 탭(폰에서는 앱)으로 열면서 요청 글을 복사한다
+const APPS = [['ChatGPT', 'https://chatgpt.com/'], ['Claude', 'https://claude.ai/new'], ['Gemini', 'https://gemini.google.com/app']];
+const askFor = { sheet: () => ASK };
+const appLinks = id => `<span class="apps">${APPS.map(([n, u]) => `<a href="${u}" target="_blank" rel="noopener" data-ask="${id}">${n} 열기</a>`).join('')}</span>`;
+const copyNow = t => {
+  const x = document.createElement('textarea'); x.value = t; x.setAttribute('readonly', ''); x.style.cssText = 'position:fixed;top:0;opacity:0';
+  (dlg.open ? dlg : document.body).append(x); x.select(); let ok = false; try { ok = document.execCommand('copy'); } catch { /* 아래 */ } x.remove();
+  navigator.clipboard?.writeText(t).catch(() => {}); return ok || !!navigator.clipboard;
+};
+dlg.addEventListener('click', async e => {
+  const l = e.target.closest('a[data-ask]');
+  if (l) {
+    const t = askFor[l.dataset.ask]?.(); if (!t) { e.preventDefault(); return; }
+    toast(copyNow(t) ? `요청 글을 복사했습니다. ${l.textContent.replace(' 열기', '')}에 붙여 넣으세요.` : '복사하지 못했습니다. 요청 글만 복사를 눌러 주세요.');
+    return;
+  }
+  const b = e.target.closest('[data-paste]'); if (!b) return;
+  const box = $('#' + b.dataset.paste); let t = '';
+  try { t = await navigator.clipboard.readText(); } catch { /* 아래 */ }
+  if (!t.trim()) { box.focus(); toast('붙여 넣지 못했습니다. 답 칸을 길게 누르거나 Ctrl+V로 붙여 넣은 뒤 아래 단추를 눌러 주세요.'); return; }
+  box.value = t; $('#' + b.dataset.then).click();
+});
 const copy = async (text, done) => {
   try { await navigator.clipboard.writeText(text); }
   catch { const t = document.createElement('textarea'); t.value = text; dlg.append(t); t.select(); const ok = document.execCommand('copy'); t.remove(); if (!ok) { toast('복사하지 못했습니다. 직접 선택해 복사해 주세요.'); return; } }
@@ -662,7 +693,7 @@ const drawEditor = () => {
   const s = draft.song, K = [...Core.MAJ, ...Core.MIN].map(k => [k, k]);
   show(`<h2 id="dlgt">${draft.id ? '악보 수정' : '새 곡'}</h2><div class="two"><div class="stack">
     <div id="e-drop" class="drop"><input id="file" type="file" accept="image/*,application/pdf" multiple hidden><button id="e-up" class="mark">악보 사진이나 PDF 고르기</button><p class="hint" style="margin-top:8px">파일을 여기에 끌어다 놓아도 됩니다. 최대 4쪽, ${manual() ? '사진은 이 기기에만 저장됩니다. 음표와 코드는 자동으로 읽지 않습니다.' : (WEB ? '연결한 AI가' : 'Claude가') + ' 곡명, 키, 송폼, 코드, 멜로디를 읽습니다.'}</p>${sample && s.images?.length && !s.abc && !s.chart ? '<button id="e-read" type="button" class="mark" style="margin-top:8px">올린 사진으로 악보 읽기</button>' : ''}</div>
-    ${manual() ? '<p class="hint">내 Gemini나 Claude 키를 연결하면 사진을 올리자마자 바로 읽습니다. <button id="e-ai" type="button" class="link">AI 연결</button></p>' + ASKBOX.replace('<details id="e-ask">', `<details id="e-ask"${s.images?.length && !s.abc && !s.chart ? ' open' : ''}>`) : ''}
+    ${manual() ? '<p class="hint">내 Gemini나 Claude 키를 연결하면 사진을 올리자마자 바로 읽습니다. <button id="e-ai" type="button" class="link">AI 연결</button></p>' + ASKBOX().replace('<details id="e-ask">', `<details id="e-ask"${s.images?.length && !s.abc && !s.chart ? ' open' : ''}>`) : ''}
     <div id="e-st"></div>
     ${s.unsure?.length ? `<div class="warn">확인이 필요한 곳<ul>${s.unsure.map(u => '<li>' + esc(u) + '</li>').join('')}</ul></div>` : ''}
     ${s.sources?.length ? `<p class="hint">참고한 곳: ${s.sources.map((u, i) => `<a href="${esc(u)}" target="_blank" rel="noopener">${esc(u.replace(/^https?:\/\/(www\.)?/, '').split('/')[0])}</a>`).join(', ')}</p>` : ''}
@@ -859,7 +890,7 @@ const sermonDlg = () => {
   <details id="p-in"${ct().picks ? '' : ' open'}><summary>설교문 넣기</summary><div class="stack">
     <div id="p-drop" class="drop"><input id="p-file" type="file" accept=".pdf,.docx,.hwpx,.hwp,.txt,.md" hidden><button id="p-up" type="button">설교문 파일 고르기</button><p class="hint" style="margin-top:8px">PDF, DOCX, HWPX, TXT. 여기에 끌어다 놓거나 아래에 붙여 넣어도 됩니다.</p></div>
     <label>설교문<textarea id="p-text" rows="8" placeholder="제목, 본문 말씀, 설교 내용을 붙여 넣으세요. 요약만 넣어도 됩니다.">${esc(sermon)}</textarea></label>
-    ${manual() ? `<ol><li>설교문을 넣고 요청 글을 복사합니다. <button id="p-copy" type="button" class="mark">요청 글 복사</button></li><li>ChatGPT, Gemini, Claude처럼 쓰고 있는 AI 채팅에 붙여 넣습니다.</li><li>받은 답을 모두 복사해 아래에 붙여 넣습니다.</li></ol><label>AI의 답<textarea id="p-ans" class="code" rows="4" spellcheck="false"></textarea></label><button id="p-fill" type="button">추천 곡 보기</button><p class="hint">설교문은 이 앱에 저장되지 않습니다. 붙여 넣은 AI 서비스에는 전달됩니다.</p>`
+    ${manual() ? `<ol><li>설교문을 넣고, 쓰는 AI를 누릅니다. 요청 글이 복사되고 그 AI가 새 탭이나 앱으로 열립니다.${appLinks('sermon')}</li><li>로그인한 뒤 입력칸에 붙여 넣어 보냅니다.</li><li>답이 나오면 답 아래의 복사 단추를 누르고, 이 탭으로 돌아와 <b>답 붙여넣기</b>를 누릅니다.</li></ol><button type="button" class="mark" data-paste="p-ans" data-then="p-fill">답 붙여넣기</button><p class="hint">다른 AI를 쓰면 <button id="p-copy" type="button" class="link">요청 글만 복사</button>해서 쓰세요.</p><label>AI의 답<textarea id="p-ans" class="code" rows="4" spellcheck="false"></textarea></label><button id="p-fill" type="button">추천 곡 보기</button><p class="hint">설교문은 이 앱에 저장되지 않습니다. 붙여 넣은 AI 서비스에는 전달됩니다.</p>`
     : `<button id="p-go" type="button" class="mark">찬양 추천받기</button><p class="hint">설교문은 ${WEB ? '연결한 AI가' : 'Claude가'} 읽고, 앱에는 저장되지 않습니다. 추천 결과와 설교 요약만 이 콘티에 저장됩니다.</p>`}
   </div></details><div id="p-st" role="status"></div><div id="p-out" class="stack" hidden></div></div><div class="foot"><button id="x">닫기</button></div>`);
   const box = $('#p-text'), tell = m => { $('#p-st').innerHTML = m ? `<p class="warn">${esc(m)}</p>` : ''; };
@@ -874,6 +905,7 @@ const sermonDlg = () => {
     addItem(id); drawPicks(); toast(had ? '보관함의 곡을 콘티에 넣었습니다.' : '곡 이름을 콘티에 넣었습니다. 악보는 나중에 올려 주세요.');
     $(`#p-out [data-k="${k}"][data-i="${+i + 1}"]`)?.focus();
   };
+  askFor.sermon = () => text() && PICK(text());
   if (manual()) {
     $('#p-copy').onclick = () => { const t = text(); if (t) copy(PICK(t), '요청 글을 복사했습니다. AI 채팅에 붙여 넣으세요.'); };
     $('#p-fill').onclick = () => { const t = $('#p-ans').value; try { let r; try { r = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); } catch { throw new Error('답을 읽지 못했습니다. { 부터 } 까지 모두 붙여 넣었는지 확인해 주세요.'); } setPicks(r); tell(''); } catch (e) { tell(e.message); } };
