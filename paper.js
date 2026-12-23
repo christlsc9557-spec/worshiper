@@ -267,7 +267,7 @@ const Paper = (() => {
     for (const t of tokens) {
       font(c, 14 * k, 1); const tw = c.measureText(t).width + 16 * k;
       if (cx + tw > x + w) { cx = x; cy += h + 5 * k; }
-      c.fillStyle = /^C/i.test(t) ? MARK : '#f3edef'; c.fillRect(cx, cy, tw, h);
+      c.fillStyle = /^[A-F](?![a-wyz])/i.test(t) ? MARK : '#f3edef'; c.fillRect(cx, cy, tw, h);
       text(c, t, cx + 8 * k, cy + 17 * k, 14 * k, { b: 1 });
       cx += tw + 5 * k;
     }

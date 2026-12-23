@@ -134,5 +134,58 @@ const Core = (() => {
   };
   const form = s => (Array.isArray(s) ? s.join(' ') : s || '').split(/[\s,\-–—>→|]+/).filter(Boolean);
 
-  return { key, keysFor, shift, chord, chart, abc, abcKey, range, capo, semis, form, MAJ, MIN, isChord };
+  // 구간 이름은 Intro, A~F, Inter, Outro. 예전 표기(I V1 PC C B Int O)로 저장된 곡은 A부터 차례로 바꾼다.
+  const END = '(?=$|[×x*(.])', OLD = new RegExp('^(V\\d*|PC\\d*|I|Int|O)' + END, 'i'), NEW = new RegExp('^[ADEF]\\d*' + END, 'i');
+  const SEC = new RegExp('^(V|PC|C|B)(\\d*)' + END + '(.*)$', 'i'), ENDS = new RegExp('^(Int|I|O)' + END + '(.*)$', 'i'), ENDN = { I: 'Intro', INT: 'Inter', O: 'Outro' };
+  const heads = t => (t || '').split('\n').filter(l => /^#/.test(l)).map(l => l.replace(/^#+\s*/, '').split(/[\s,]+/)[0]).filter(Boolean);
+  const letterMap = (t, m = {}) => {
+    const has = new Set(t.map(x => SEC.exec(x)?.[1].toUpperCase())), out = { ...m }; let n = Object.keys(out).length;
+    for (const k of ['V', 'PC', 'C', 'B']) if (has.has(k) && !out[k]) out[k] = 'ABCDEF'[n++];
+    return out;
+  };
+  const rename = (t, m) => {
+    const e = ENDS.exec(t); if (e) return ENDN[e[1].toUpperCase()] + e[2];
+    const s = SEC.exec(t); if (!s) return t;
+    const k = s[1].toUpperCase(); return m[k] + (k === 'V' ? '' : s[2]) + s[3];
+  };
+  const isOld = t => t.some(x => OLD.test(x)) && !t.some(x => NEW.test(x));
+  const letters = s => {
+    const t = [...form(s.form), ...heads(s.chart)]; if (!isOld(t)) return null;
+    const m = letterMap(t), many = new Set(heads(s.chart).map(x => /^V(\d)/i.exec(x)?.[1]).filter(Boolean)).size > 1;
+    s.form = form(s.form).map(x => rename(x, m)).join(' ');
+    if (s.chart) s.chart = s.chart.split('\n').map(l => l.replace(/^(#+\s*)([^\s,]+)/, (_, h, x) => { const v = /^V(\d)/i.exec(x); return h + rename(x, m) + (many && v ? ` ${v[1]}절` : ''); })).join('\n');
+    return m;
+  };
+  // 곡과 콘티를 함께 바꾸고, 바뀐 문서를 [모음, id]로 돌려준다
+  const upgrade = ({ songs, contis }) => {
+    const maps = Object.create(null), hit = [], str = v => typeof v === 'string';
+    for (const [id, s] of Object.entries(songs || {})) if (s && typeof s === 'object' && (!s.form || str(s.form)) && (!s.chart || str(s.chart))) { const m = letters(s); if (m) { maps[id] = m; hit.push(['songs', id]); } }
+    for (const [id, c] of Object.entries(contis || {})) {
+      let on = false;
+      for (const i of Array.isArray(c?.items) ? c.items : []) {
+        if (!i || !str(i.form)) continue;
+        const all = [...form(str(i.formAll) ? i.formAll : ''), ...form(i.form)];
+        if (!all.length || !(isOld(all) || maps[i.song] && !all.some(x => NEW.test(x)))) continue;
+        const m = letterMap(all, maps[i.song]);
+        for (const f of ['form', 'formAll']) if (str(i[f])) i[f] = form(i[f]).map(x => rename(x, m)).join(' ');
+        on = true;
+      }
+      if (on) hit.push(['contis', id]);
+    }
+    return hit;
+  };
+  // 절(A)이 악보의 절 수만큼 적혀 있으면 뺀 절의 A를 지운다. 앞이 A가 아니면 그 절에 딸린 구간도 함께 지운다.
+  const cutForm = (f, all, drop) => {
+    const t = form(f), A = x => /^A(?![a-wyz])/i.test(x || ''), L = x => /^[B-F](?![a-wyz])/i.test(x || '');
+    if (t.filter(A).length !== all.length) return t.join(' ');
+    const tail = new Set(), out = []; let i = t.findIndex(A), n = 0;
+    while (A(t[i])) i++;
+    while (L(t[i])) tail.add(t[i++][0].toUpperCase());
+    for (i = 0; i < t.length; i++) {
+      if (!A(t[i]) || !drop.includes(all[n++])) { out.push(t[i]); continue; }
+      if (!A(out[out.length - 1])) while (L(t[i + 1]) && tail.has(t[i + 1][0].toUpperCase())) i++;
+    }
+    return out.join(' ');
+  };
+  return { letters, upgrade, cutForm, key, keysFor, shift, chord, chart, abc, abcKey, range, capo, semis, form, MAJ, MIN, isChord };
 })();

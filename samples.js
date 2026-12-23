@@ -2,13 +2,13 @@
 const SAMPLES = {
   'pd-holy': {
     title: '거룩 거룩 거룩', artist: 'J. B. Dykes, 1861 (예시 곡)', key: 'D', meter: '4/4', bpm: 88,
-    form: 'I V1 V2 O',
-    chart: `# V1
+    form: 'Intro A A Outro',
+    chart: `# A 1절
 [D]Holy, [D]holy, [D]holy! [G]Lord God Al[D]mighty!
 [D]Early in the [Bm]morn[D]ing our [E7]song shall rise to [A]Thee
 [D]Holy, [D]holy, [D]holy! [G]Merciful and [D]mighty!
 [D]God in three [G]Per[D]sons, [Em]blessed [A7]Trini[D]ty!
-# V2
+# A 2절
 [D]Holy, [D]holy, [D]holy! [G]All the saints a[D]dore Thee
 [D]Casting down their [Bm]gold[D]en crowns a[E7]round the glassy [A]sea
 [D]Cherubim and [D]seraphim [G]falling down be[D]fore Thee
@@ -28,13 +28,13 @@ w: God in three Per-sons, bless-ed Trin-i-ty!`
   },
   'pd-grace': {
     title: '나 같은 죄인 살리신', artist: 'New Britain, 1829 (예시 곡)', key: 'G', meter: '3/4', bpm: 76,
-    form: 'I V1 Int V2 O',
-    chart: `# V1
+    form: 'Intro A Inter A Outro',
+    chart: `# A 1절
 A[G]mazing grace! How [C]sweet the [G]sound
 That [G]saved a wretch like [D]me!
 I [G]once was lost, but [C]now am [G]found
 Was [Em]blind, but [D]now I [G]see
-# V2
+# A 2절
 'Twas [G]grace that taught my [C]heart to [G]fear
 And [G]grace my fears re[D]lieved
 How [G]precious did that [C]grace ap[G]pear
@@ -54,8 +54,8 @@ w: blind, but_ now I see_`
   },
   'pd-doxology': {
     title: '만복의 근원 하나님', artist: 'Old 100th, 1551 (예시 곡)', key: 'G', meter: '4/4', bpm: 72,
-    form: 'V1 V1',
-    chart: `# V1
+    form: 'A A',
+    chart: `# A
 [G]Praise God, [D]from [Em]whom all [Bm]bless[Em]ings [D]flow
 [G]Praise [G]Him, all [D]crea[G]tures [C]here be[D]low
 [G]Praise [D]Him a[G]bove, ye [D]heav'n[Em]ly [D]host
