@@ -6,7 +6,7 @@ const clone = o => JSON.parse(JSON.stringify(o));
 const WEB = !!self.CONTI_WEB;
 const PAL = [['Intro', '전주'], ...[...'ABCDEF'].map(x => [x, x + ' 파트']), ['Inter', '간주'], ['Outro', '후주']];
 const VIEWS = [['staff', '오선보'], ['chart', '코드+가사'], ['image', '원본']];
-const PRESETS = [['A3', 1, 4, 'A3 가로 4곡'], ['A3', 1, 3, 'A3 가로 3곡'], ['A3', 0, 3, 'A3 세로 3곡'], ['A3', 1, 2, 'A3 가로 2곡'], ['A4', 1, 2, 'A4 가로 2곡'], ['A4', 0, 1, 'A4 세로 1곡']];
+const PRESETS = [['A3', 1, 4, 'A3 가로 4곡'], ['A3', 1, 4, 'A3 3단 4곡', 3], ['A3', 1, 3, 'A3 가로 3곡'], ['A3', 0, 3, 'A3 세로 3곡'], ['A3', 1, 6, 'A3 3단 6곡', 3], ['A3', 1, 2, 'A3 가로 2곡'], ['A4', 1, 2, 'A4 가로 2곡'], ['A4', 0, 1, 'A4 세로 1곡']];
 const S = { songs: clone(SAMPLES), contis: {}, cur: null, open: null, ready: false };
 let db = null, assets = null, sample = null, limits = null, downloads = null, draft = null, pages = [];
 
@@ -315,9 +315,20 @@ const setVerse = (it, v) => {
   else { it.verses = on; it.formAll = full; it.form = Core.cutForm(full, l, l.filter(x => !on.includes(x))); }
   toStaff(it);
 };
+// 원본에서 잘라 쓸 부분. 원본 파일은 그대로 두고 콘티의 곡에만 저장한다.
+const cutCache = new Map();
+const cut = (img, r) => {
+  if (!img || !r) return img; if (r.off) return null;
+  const k = [r.id, r.x, r.y, r.w, r.h].join('|'); if (cutCache.has(k)) return cutCache.get(k);
+  const W = img.naturalWidth, H = img.naturalHeight, cv = document.createElement('canvas'); cv.width = Math.max(1, Math.round(W * r.w)); cv.height = Math.max(1, Math.round(H * r.h));
+  cv.getContext('2d').drawImage(img, W * r.x, H * r.y, W * r.w, H * r.h, 0, 0, cv.width, cv.height);
+  if (cutCache.size > 24) cutCache.clear(); cutCache.set(k, cv); return cv;
+};
+const sizeOf = it => Paper.page(ct()).size / 100 * (it.size || 100) / 100;
+const put = it => ({ tall: (it.tall || 0) / 100, fill: !!it.fill, col: it.col || 0, join: !!it.join, st: it.st || 1, iz: it.pz || Math.min(1, sizeOf(it)) });
 const resolve = async it => {
-  const song = S.songs[it.song] || { ...blank(), title: '삭제된 곡' }, s = { ...song, abc: Paper.pickVerses(song.abc, it.verses), chart: Paper.pickChart(song.chart, it.verses) }, sh = Core.shift(s.key, it.key);
-  return { song: s, key: it.key, form: Core.form(it.form), note: it.note || '', view: it.view, size: Paper.page(ct()).size / 100 * (it.size || 100) / 100, room: need(s, it.view) * (it.room || 100) / 100, tall: (it.tall || 0) / 100, fill: !!it.fill, chart: Core.chart(s.chart, sh), abc: s.abc ? Core.abc(s.abc, sh) : '', imgs: it.view === 'image' ? (await Promise.all((s.images || []).map(getImage))).filter(Boolean) : [] };
+  const song = S.songs[it.song] || { ...blank(), title: '삭제된 곡' }, s = { ...song, abc: Paper.pickBars(Paper.pickVerses(song.abc, it.verses), it.bars), chart: Paper.pickLines(song.chart, it.verses, it.lines) }, sh = Core.shift(s.key, it.key);
+  return { song: s, key: it.key, form: Core.form(it.form), note: it.note || '', view: it.view, size: sizeOf(it), room: need(s, it.view) * (it.room || 100) / 100, ...put(it), id: it.id, chart: Core.chart(s.chart, sh), abc: s.abc ? Core.abc(s.abc, sh) : '', imgs: it.view === 'image' ? (await Promise.all((s.images || []).map(async id => cut(await getImage(id), it.crop?.find(r => r.id === id))))).filter(Boolean) : [] };
 };
 const paint = async () => {
   if (drag) { draw(); return; }
@@ -338,32 +349,42 @@ const paint = async () => {
   }
   if (held) document.getElementById(held)?.focus();
   $('#fitreset').hidden = !custom();
+  if (!$('#paper').hidden && !$('#paper input:active')) {
+    const a = document.activeElement, d = a?.dataset || {}, k = !$('#paper').contains(a) ? '' : a.id ? '#' + a.id : d.pre ? `#paper [data-pre="${d.pre}"]` : d.p ? `#paper [data-p="${d.p}"][data-v="${d.v}"]` : '';
+    drawPaper(); if (k) $(k)?.focus({ preventScroll: true });
+  }
 };
 
 /* 미리보기에서 단과 곡의 크기를 끌어서 조절 */
 let drag = null;
 const pc = v => (v * 100).toFixed(3) + '%', r1 = v => Math.round(v * 1000) / 10, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const custom = () => !!ct().page?.widths || ct().items.some(it => it.tall);
+const custom = () => !!ct().page?.widths || ct().items.some(it => it.tall || it.st || it.pz);
+// 저장된 크기와 단으로 고친 곡 목록. 다시 그리기 전에도 배치를 계산할 수 있다.
+const live = () => pages.units.filter(u => ct().items[u.n - 1]?.id === u.id).map(u => ({ ...u, ...put(ct().items[u.n - 1]), join: ct().items[u.n - 1].join && u.join !== false }));
+const boxOf = b => b.u.A ? Paper.imgFit(b.u, b.w, Math.max(20, b.h - b.u.top)) : null, mm = v => Math.round(v / Paper.MM);
 // 크기를 정한 뒤의 배치를 다시 계산해 손잡이와 테두리를 옮긴다
 const spot = (sh, n) => {
-  const c = ct(), G = Paper.place(c, pages.units.map(u => ({ ...u, tall: (c.items[u.n - 1]?.tall || 0) / 100, fill: c.items[u.n - 1]?.fill }))), B = G.sheets[n] || [], L = G.L;
+  const c = ct(), G = Paper.place(c, live()), B = G.sheets[n] || [], L = G.L;
   for (const e of sh.querySelectorAll('[data-q]')) {
     const q = +e.dataset.q; let x = L.m; for (let i = 0; i <= q; i++) x += G.all * G.ws[i] + G.g;
     Object.assign(e.style, { left: pc((x - G.g / 2) / L.w), top: pc(G.top / L.h), height: pc(G.H / L.h) }); e.setAttribute('aria-valuenow', Math.round(G.ws[q] * 100));
   }
   for (const e of sh.querySelectorAll('[data-n]')) {
     const b = B.find(b => b.u.n === +e.dataset.n); if (!b) continue;
-    const h = b.u.fill || drag?.n === b.u.n ? b.h : b.h * (b.u.end || 1);
+    const im = boxOf(b), h = im ? b.u.top + im.h : b.u.fill || drag?.n === b.u.n ? b.h : b.h * (b.u.end || 1);
+    if (e.dataset.k) { Object.assign(e.style, { left: pc((b.x + (b.w + im.w) / 2) / L.w), top: pc((b.y + b.u.top + (e.dataset.k === 'w' ? im.h / 2 : im.h)) / L.h) }); e.setAttribute('aria-valuenow', mm(im.w)); continue; }
+    if (im && e.classList.contains('cell')) { Object.assign(e.style, { left: pc((b.x + (b.w - im.w) / 2) / L.w), width: pc(im.w / L.w), top: pc((b.y + b.u.top) / L.h), height: pc(im.h / L.h) }); continue; }
     Object.assign(e.style, { left: pc(b.x / L.w), width: pc(b.w / L.w), top: pc((e.classList.contains('grip') ? Math.min(b.y + h + 16, b.y + b.h + 12) : b.y) / L.h) });
     if (e.classList.contains('grip')) e.setAttribute('aria-valuenow', Math.round(b.share * 100)); else e.style.height = pc(h / L.h);
   }
   return G;
 };
 const grips = (sh, n) => {
-  const G = Paper.place(ct(), pages.units), B = G.sheets[n];
+  const G = Paper.place(ct(), live()), B = G.sheets[n] || [];
   sh.insertAdjacentHTML('beforeend', B.map(b => `<i class="cell" data-n="${b.u.n}"></i>`).join('')
     + G.ws.slice(1).map((_, q) => `<button class="grip gw" id="gw-${n}-${q}" data-q="${q}" role="separator" aria-orientation="vertical" aria-label="${q + 1}단과 ${q + 2}단의 가로 크기" title="좌우로 끌면 단의 가로가 바뀝니다"><b>↔</b></button>`).join('')
-    + B.map(b => `<button class="grip gh" id="gh-${n}-${b.u.n}" data-n="${b.u.n}" role="separator" aria-orientation="horizontal" aria-label="${esc(b.u.song.title)} 세로 크기" title="위아래로 끌면 이 곡의 세로가 바뀝니다"><b>↕</b></button>`).join('') + '<output class="tip" hidden></output>');
+    + B.map(b => `<button class="grip gh" id="gh-${n}-${b.u.n}" data-n="${b.u.n}" role="separator" aria-orientation="horizontal" aria-label="${esc(b.u.song.title)} 세로 크기" title="위아래로 끌면 이 곡의 세로가 바뀝니다"><b>↕</b></button>`).join('')
+    + B.filter(b => b.u.A).map(b => `<button class="grip gi" id="gi-${n}-${b.u.n}" data-n="${b.u.n}" data-k="w" role="separator" aria-orientation="vertical" aria-label="${esc(b.u.song.title)} 원본 악보 가로 길이" title="좌우로 끌면 악보의 가로만 바뀝니다"><b>↔</b></button><button class="grip gi gc" id="gc-${n}-${b.u.n}" data-n="${b.u.n}" data-k="c" role="separator" aria-label="${esc(b.u.song.title)} 원본 악보 전체 크기" title="끌면 비율을 지키며 커지고 작아집니다"><b>⤡</b></button>`).join('') + '<output class="tip" hidden></output>');
   spot(sh, n);
 };
 const setWidth = (q, v) => { // q단과 다음 단이 폭을 주고받는다
@@ -371,7 +392,7 @@ const setWidth = (q, v) => { // q단과 다음 단이 폭을 주고받는다
   ct().page = { ...p, widths: w.map(r1) };
 };
 const setTall = (n, v) => { // 위 곡은 그대로 두고, 아래 곡들이 남은 세로를 나눈다
-  const c = ct(), G = Paper.place(c, pages.units.map(u => ({ ...u, tall: (c.items[u.n - 1]?.tall || 0) / 100 }))), B = G.sheets.find(s => s.some(b => b.u.n === n)); if (!B) return;
+  const c = ct(), G = Paper.place(c, live()), B = G.sheets.find(s => s.some(b => b.u.n === n)); if (!B) return;
   const b = B.find(b => b.u.n === n), col = B.filter(o => o.q === b.q), up = col.filter(o => o.r < b.r), dn = col.filter(o => o.r > b.r), I = o => c.items[o.u.n - 1];
   const used = up.reduce((t, o) => t + o.share, 0), t = clamp(v, .1, Math.max(.1, 1 - used - dn.length * .12)), rest = 1 - used - t;
   for (const o of up) I(o).tall = r1(o.share);
@@ -379,21 +400,34 @@ const setTall = (n, v) => { // 위 곡은 그대로 두고, 아래 곡들이 남
   const fix = dn.filter(o => I(o).tall), sum = fix.reduce((s, o) => s + I(o).tall / 100, 0), room = rest - (dn.length - fix.length) * .12;
   if (sum > room) for (const o of fix) I(o).tall = r1(I(o).tall / 100 * room / sum);
 };
+const cellOf = n => Paper.place(ct(), live()).sheets.flat().find(b => b.u.n === n);
+// 원본 악보의 가로와 세로를 따로 정한다(px). 세로를 바꾸면 그 곡의 칸도 함께 늘거나 준다. keepR이면 비율을 지킨다.
+const setImg = (n, W, H, keepR) => {
+  let b = cellOf(n); if (!b?.u.A) return; const now = boxOf(b), it = ct().items[n - 1], ratio = now.w / now.h;
+  W = clamp(W ?? now.w, Math.min(60, b.w), b.w); if (keepR) H = W / ratio;
+  if (H != null) { H = Math.max(30, H); setTall(n, (H + b.u.top) / b.free); b = cellOf(n); } else H = now.h;
+  const bh = Math.max(20, b.h - b.u.top); H = Math.min(H, bh); if (keepR) W = Math.min(W, H * ratio);
+  const st = Math.max(.02, (W - b.u.ig) / (b.u.A * H)), full = Math.min(bh, (b.w - b.u.ig) / (b.u.A * st)), r4 = v => Math.round(v * 1e4) / 1e4;
+  if (!keepR || it.st) it.st = r4(st); it.pz = r4(Math.min(1, H / full));
+};
 $('#pages').addEventListener('pointerdown', e => {
   const g = e.target.closest('.grip'); if (!g || e.button) return;
   e.preventDefault(); g.focus({ preventScroll: true }); g.setPointerCapture(e.pointerId);
   const sh = g.parentElement, n = +g.id.split('-')[1], G = spot(sh, n), r = sh.getBoundingClientRect(), k = G.L.w / r.width;
   const isW = g.dataset.q !== undefined, b = !isW && G.sheets[n].find(b => b.u.n === +g.dataset.n);
-  drag = { g, sh, n: b ? b.u.n : 0, page: n, isW, q: +g.dataset.q, k, x: e.clientX, y: e.clientY, from: isW ? G.ws[+g.dataset.q] : b.h * (b.u.fill ? 1 : b.u.end || 1) / b.free, unit: isW ? G.all : b.free, old: clone({ page: ct().page || null, items: ct().items }), moved: false };
+  const im = b && boxOf(b);
+  drag = { im, kind: g.dataset.k, g, sh, n: b ? b.u.n : 0, page: n, isW, q: +g.dataset.q, k, x: e.clientX, y: e.clientY, from: isW ? G.ws[+g.dataset.q] : b.h * (b.u.fill ? 1 : b.u.end || 1) / b.free, unit: isW ? G.all : b.free, old: clone({ page: ct().page || null, items: ct().items }), moved: false };
 });
 $('#pages').addEventListener('pointermove', e => {
   const d = drag; if (!d) return; const m = (d.isW ? e.clientX - d.x : e.clientY - d.y);
-  if (!d.moved && Math.abs(m) < 3) return;
+  if (!d.moved && Math.max(d.kind ? Math.abs(e.clientX - d.x) : 0, Math.abs(m)) < 3) return;
   d.moved = true; d.sh.classList.add('moving');
-  if (d.isW) setWidth(d.q, d.from + m * d.k / d.unit); else setTall(d.n, d.from + m * d.k / d.unit);
+  if (!d.isW) restore(clone(d.old));
+  if (d.im) { const dx = 2 * (e.clientX - d.x) * d.k, dy = (e.clientY - d.y) * d.k; if (d.kind === 'w') setImg(d.n, d.im.w + dx); else if (d.kind === 'c') setImg(d.n, d.im.w + (Math.abs(dx) > Math.abs(dy * d.im.w / d.im.h) ? dx : dy * d.im.w / d.im.h), null, true); else setImg(d.n, null, d.im.h + dy); }
+  else if (d.isW) setWidth(d.q, d.from + m * d.k / d.unit); else setTall(d.n, d.from + m * d.k / d.unit);
   const G = spot(d.sh, d.page), tip = d.sh.querySelector('.tip'); tip.hidden = false;
   if (d.isW) { tip.textContent = `${d.q + 1}단 ${Math.round(G.ws[d.q] * 100)}% / ${d.q + 2}단 ${Math.round(G.ws[d.q + 1] * 100)}%`; tip.style.left = d.g.style.left; tip.style.top = '40%'; }
-  else { const b = G.sheets[d.page].find(b => b.u.n === d.n); tip.textContent = `세로 ${Math.round(b.share * 100)}%`; tip.style.left = pc((b.x + b.w / 2) / G.L.w); tip.style.top = d.g.style.top; }
+  else { const b = G.sheets[d.page].find(b => b.u.n === d.n); const im = boxOf(b); tip.textContent = im ? `가로 ${mm(im.w)}mm, 세로 ${mm(im.h)}mm` : `세로 ${Math.round(b.share * 100)}%`; tip.style.left = pc((b.x + b.w / 2) / G.L.w); tip.style.top = d.kind === 'w' ? pc((b.y + b.u.top + im.h / 2) / G.L.h) : d.g.style.top; }
 });
 const restore = o => { const c = ct(); if (o.page) c.page = o.page; else delete c.page; c.items = o.items; };
 const drop = cancel => {
@@ -408,13 +442,35 @@ $('#pages').addEventListener('keydown', e => {
   const v = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key]; if (!v || drag) return; e.preventDefault();
   const sh = g.parentElement, n = +g.id.split('-')[1], G = spot(sh, n);
   if (g.dataset.q !== undefined) setWidth(+g.dataset.q, G.ws[+g.dataset.q] + v * .02);
+  else if (G.sheets[n].find(b => b.u.n === +g.dataset.n)?.u.A) { const N = +g.dataset.n, im = boxOf(cellOf(N)); if (g.dataset.k) setImg(N, im.w + v * 12, null, g.dataset.k === 'c'); else setImg(N, null, im.h + v * 12); }
   else { const b = G.sheets[n].find(b => b.u.n === +g.dataset.n); setTall(b.u.n, b.share * (b.u.fill ? 1 : b.u.end || 1) + v * .03); }
   spot(sh, n); touch();
 });
 $('#fitreset').onclick = () => {
-  const old = clone({ page: ct().page || null, items: ct().items }), c = ct(); delete c.page?.widths; for (const it of c.items) { delete it.tall; delete it.fill; }
+  const old = clone({ page: ct().page || null, items: ct().items }), c = ct(); delete c.page?.widths; for (const it of c.items) for (const k of ['tall', 'fill', 'st', 'pz']) delete it[k];
   touch(); drawPaper(); toast('가로와 세로를 자동으로 되돌렸습니다.', () => { restore(old); touch(); all(); });
 };
+
+/* 들어갈 단 */
+let addCol = 0;
+const nCols = () => Paper.colsOf(Paper.page(ct()));
+const colSeg = (a, v, id) => `<div class="seg" role="group" aria-labelledby="${id}">${['자동', ...Array.from({ length: nCols() }, (_, i) => i + 1 + '단')].map((t, i) => `<button type="button" data-a="${a}" data-v="${i}" aria-pressed="${(v > nCols() ? 0 : v || 0) === i}">${t}</button>`).join('')}</div>`;
+const rowsOf = () => Paper.split(ct().items, Paper.page(ct()).per);
+// 단을 옮기면 떠난 단과 들어간 단의 세로는 다시 자동으로 나눈다
+const setCol = (i, v) => {
+  const c = ct(), mates = () => { if (!pages.units) return []; const S2 = Paper.place(c, live()).sheets, s = S2.find(s => s.some(b => b.u.n === i + 1)), q = s?.find(b => b.u.n === i + 1).q; return (s || []).filter(b => b.q === q).map(b => b.u.n - 1); };
+  const was = mates(); if (v) c.items[i].col = v; else delete c.items[i].col;
+  for (const k of new Set([...was, ...mates()])) { delete c.items[k].tall; delete c.items[k].fill; }
+};
+const setJoin = i => { const it = ct().items[i]; if (it.join) delete it.join; else it.join = true; };
+const colBox = (it, i, p) => {
+  const first = i > 0 && rowsOf().some(r => r[0] === it);
+  return `${nCols() > 1 ? `<div><p class="hint" id="${p}c-${it.id}">들어갈 단</p>${colSeg('col', it.col, p + 'c-' + it.id)}</div>` : ''}${i > 0 && (first || it.join) ? `<button type="button" data-a="join" aria-pressed="${!!it.join}">${it.join ? '다음 장으로 다시 보내기' : '앞 장에 함께 넣기'}</button>` : ''}`;
+};
+// 지금 보이는 악보에 맞는 자르기: 오선보는 마디, 코드+가사는 줄, 원본은 사진
+const cutKind = it => { const s = S.songs[it.song] || {}; return it.view === 'staff' && s.abc?.trim() ? 'bars' : it.view === 'chart' && s.chart?.trim() ? 'lines' : s.images?.length ? 'image' : ''; };
+const shapeBtns = it => `${cutKind(it) ? '<button type="button" data-a="crop">악보 자르기</button>' : ''}${it.view === 'image' && (it.st || it.pz) ? '<button type="button" data-a="ratio">원래 비율로</button>' : ''}`;
+const ratio = it => { for (const k of ['st', 'pz', 'tall', 'fill']) delete it[k]; };
 
 const opts = (l, v) => l.map(([a, b]) => `<option value="${esc(a)}"${a === v ? ' selected' : ''}>${esc(b)}</option>`).join('');
 const drawPick = () => {
@@ -431,7 +487,11 @@ const hints = it => {
   const sh = Core.shift(s.key, it.key), r = s.abc && Core.range(s.abc, sh), cp = Core.capo(it.key);
   return [`원키 ${esc(s.key)}${sh.se ? `에서 ${sh.se > 0 ? '+' : '−'}${Math.abs(sh.se)} 반음` : ' 그대로'}`, r && '멜로디 음역 ' + esc(r.text), cp && `기타 카포 ${cp.fret} + ${cp.shape} 코드폼`, s.videoKey && '유튜브 조사 키 ' + esc(s.videoKey)].filter(Boolean).join(', ') + (/^https:\/\//.test(s.url || '') ? `, <a href="${esc(s.url)}" target="_blank" rel="noopener">영상 보기</a>` : '');
 };
+// 예전 index.html과 함께 써도 자리가 있게 한다
+if (!$('#addcol')) { const d = document.createElement('div'); d.id = 'addcol'; $('#add').before(d); }
 const drawList = () => {
+  if (addCol > nCols()) addCol = 0;
+  $('#addcol').innerHTML = nCols() > 1 ? `<p class="hint" id="ac">새 곡을 넣을 단</p>${colSeg('add', addCol, 'ac')}` : '';
   $('#list').innerHTML = ct().items.map((it, i) => {
     const s = S.songs[it.song] || { title: '삭제된 곡', key: it.key }, on = S.open === it.id;
     return `<li data-i="${i}"><button class="top" data-a="open" aria-expanded="${on}"><span class="num">${i + 1}</span><b>${esc(s.title || '제목 없음')}</b><span class="key">${esc(it.key)}</span></button>
@@ -444,8 +504,10 @@ const drawList = () => {
       <div class="seg" role="group" aria-label="악보 종류">${VIEWS.map(([a, b]) => `<button data-a="view" data-v="${a}" aria-pressed="${it.view === a}">${b}</button>`).join('')}</div>
       ${versesOf(it).length ? `<div><p class="hint" id="v-${it.id}">부를 절 (누르면 빠지거나 들어갑니다)</p><div class="seg" role="group" aria-labelledby="v-${it.id}">${versesOf(it).map(v => `<button data-a="verse" data-v="${v}" aria-pressed="${it.view !== 'image' && sung(it).includes(v)}">${v}절</button>`).join('')}</div>
       ${it.view === 'image' ? '<p class="hint">원본 사진에서는 절을 뺄 수 없어, 고르면 새로 그린 악보로 바뀝니다.</p>' : ''}</div>` : ''}
+      ${it.view === 'image' ? '<p class="hint">미리보기에서 악보 오른쪽의 ↔는 가로, 아래쪽의 ↕는 세로, 모서리의 ⤡는 전체 크기입니다.</p>' : ''}
+      ${colBox(it, i, 'l')}
       <label>곡 메모<textarea id="n-${it.id}" data-g="note" rows="2" placeholder="예: 2절은 피아노만, 브릿지에서 전조">${esc(it.note)}</textarea></label>
-      <div class="acts"><button data-a="edit">악보 수정</button><button data-a="mvup"${i ? '' : ' disabled'}>위로</button><button data-a="mvdn"${i < ct().items.length - 1 ? '' : ' disabled'}>아래로</button><button data-a="rm">빼기</button></div>
+      <div class="acts"><button data-a="edit">악보 수정</button>${shapeBtns(it)}<button data-a="mvup"${i ? '' : ' disabled'}>위로</button><button data-a="mvdn"${i < ct().items.length - 1 ? '' : ' disabled'}>아래로</button><button data-a="rm">빼기</button></div>
     </div>` : ''}</li>`;
   }).join('') || '<li class="hint" style="padding:14px">아직 곡이 없습니다. 아래에서 추가하세요.</li>';
 };
@@ -453,9 +515,10 @@ const drawList = () => {
 const seg = (k, v, l) => `<div class="seg" role="group">${l.map(([a, b]) => `<button data-p="${k}" data-v="${a}" aria-pressed="${String(v) === String(a)}">${b}</button>`).join('')}</div>`;
 const range = (id, attr, label, v, lo, hi, st, unit) => `<label class="rng" for="${id}"><span>${label}</span><output>${v}${unit}</output><input id="${id}" ${attr} type="range" min="${lo}" max="${hi}" step="${st}" value="${v}" data-u="${unit}"></label>`;
 const drawPaper = () => {
-  const c = ct(), p = Paper.page(c), ws = Paper.widthsOf(p), B = pages.units ? Paper.place(c, pages.units.map(u => ({ ...u, tall: (c.items[u.n - 1]?.tall || 0) / 100 }))).sheets.flat() : [];
+  const c = ct(), p = Paper.page(c), ws = Paper.widthsOf(p), B = pages.units ? Paper.place(c, live()).sheets.flat() : [];
+  const sizes = (it, i) => { const b = B.find(b => b.u.n === i + 1), im = b && boxOf(b); return im && it.view === 'image' ? range('iw-' + it.id, 'data-m="w"', '악보 가로', mm(im.w), 15, mm(b.w), 1, 'mm') + range('ih-' + it.id, 'data-m="h"', '악보 세로', mm(im.h), 10, Math.max(mm(im.h), mm(b.free - b.u.top)), 1, 'mm') : range('t-' + it.id, 'data-t="1"', '세로 크기', Math.round(it.tall || (b?.share || 1) * 100), 10, 100, 1, '%') + (it.view === 'image' ? '' : range('s-' + it.id, 'data-s="size"', '음표 크기', it.size || 100, 60, 160, 5, '%')); };
   $('#paper').innerHTML = `<div id="mini"></div>
-  <div class="pre">${PRESETS.map(([a, l, n, t], i) => `<button data-pre="${i}" aria-pressed="${p.paper === a && !!p.land === !!l && p.per === n}">${t}</button>`).join('')}</div>
+  <div class="pre">${PRESETS.map(([a, l, n, t, k], i) => `<button data-pre="${i}" aria-pressed="${p.paper === a && !!p.land === !!l && p.per === n && Paper.colsOf(p) === Paper.colsOf({ ...p, cols: k || 0 })}">${t}</button>`).join('')}</div>
   <div class="g2"><div><p class="hint">용지</p>${seg('paper', p.paper, [['A4', 'A4'], ['A3', 'A3']])}</div><div><p class="hint">방향</p>${seg('land', p.land ? 1 : 0, [[0, '세로'], [1, '가로']])}</div></div>
   <div><p class="hint">한 장에 넣을 곡 수</p>${seg('per', p.per, [1, 2, 3, 4, 5, 6].map(n => [n, n]))}</div>
   <div><p class="hint">세로 단 수</p>${seg('cols', p.cols, [[0, '자동'], [1, '1단'], [2, '2단'], [3, '3단']])}</div>
@@ -465,7 +528,7 @@ const drawPaper = () => {
   <label class="check"><input id="f-cover" data-f="cover" type="checkbox"${c.cover ? ' checked' : ''}>첫 장에 순서표 넣기</label>
   ${ws.length > 1 ? '<h2>단마다 가로 크기</h2>' + ws.map((w, q) => range('w-' + q, `data-w="${q}"`, (q + 1) + '단 가로', Math.round(w * 100), 15, 100 - 15 * (ws.length - 1), 1, '%')).join('') : ''}
   <h2>곡마다 조절</h2>
-  ${c.items.map((it, i) => `<fieldset data-i="${i}"><legend>${i + 1}. ${esc(S.songs[it.song]?.title || '제목 없음')}</legend>${range('t-' + it.id, 'data-t="1"', '세로 크기', Math.round(it.tall || (B.find(b => b.u.n === i + 1)?.share || 1) * 100), 10, 100, 1, '%')}${range('s-' + it.id, 'data-s="size"', '음표 크기', it.size || 100, 60, 160, 5, '%')}</fieldset>`).join('') || '<p class="hint">곡을 추가하면 여기서 곡마다 조절할 수 있습니다.</p>'}
+  ${c.items.map((it, i) => `<fieldset data-i="${i}"><legend>${i + 1}. ${esc(S.songs[it.song]?.title || '제목 없음')}</legend>${sizes(it, i)}<div class="stack">${colBox(it, i, 'p')}<div class="acts">${shapeBtns(it)}</div></div></fieldset>`).join('') || '<p class="hint">곡을 추가하면 여기서 곡마다 조절할 수 있습니다.</p>'}
   <button id="p-reset">크기와 여백 처음으로</button>`;
   drawMini();
 };
@@ -479,7 +542,7 @@ const drawMini = () => {
 const setPage = o => {
   const c = ct(), a = Paper.page(c), b = { ...a, ...o };
   if (a.per !== b.per || Paper.colsOf(a) !== Paper.colsOf(b)) { delete b.widths; for (const it of c.items) { delete it.tall; delete it.fill; } }
-  c.page = b; touch();
+  c.page = b; drawList(); touch();
 };
 // 한 단의 가로를 정하면 나머지 단이 남은 폭을 비율대로 나눈다
 const oneWidth = (q, v) => { const p = Paper.page(ct()), w = Paper.widthsOf(p), rest = 1 - w[q]; ct().page = { ...p, widths: w.map((x, i) => r1(i === q ? v : x / rest * (1 - v))) }; };
@@ -491,14 +554,20 @@ $('#paper').addEventListener('input', e => {
   if (d.r) setPage({ [d.r]: +t.value });
   if (d.w) { oneWidth(+d.w, t.value / 100); touch(); }
   if (d.t) { setTall(+t.closest('fieldset').dataset.i + 1, t.value / 100); touch(); }
+  if (d.m) { const n = +t.closest('fieldset').dataset.i + 1, v = t.value * Paper.MM; if (d.m === 'w') setImg(n, v); else setImg(n, null, v); touch(); }
   if (d.s) { ct().items[t.closest('fieldset').dataset.i][d.s] = +t.value; touch(); }
 });
-$('#paper').addEventListener('change', e => { const d = e.target.dataset; if (d.w || d.t) { const id = e.target.id; drawPaper(); document.getElementById(id)?.focus(); } });
+$('#paper').addEventListener('change', e => { const d = e.target.dataset; if (d.w || d.t || d.m) { const id = e.target.id; drawPaper(); document.getElementById(id)?.focus(); } });
 $('#paper').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
-  if (d.pre) { const [paper, land, per] = PRESETS[d.pre]; setPage({ paper, land: !!land, per, cols: 0 }); }
+  if (d.a) {
+    const i = +b.closest('fieldset').dataset.i, it = ct().items[i]; if (d.a === 'crop') { cropper(it); return; }
+    if (d.a === 'col') setCol(i, +d.v); if (d.a === 'join') setJoin(i); if (d.a === 'ratio') ratio(it);
+    drawList(); drawPaper(); touch(); $(`#paper [data-i="${i}"] [data-a="${d.a}"]${d.v ? `[data-v="${d.v}"]` : ''}`)?.focus(); return;
+  }
+  if (d.pre) { const [paper, land, per, , cols = 0] = PRESETS[d.pre]; setPage({ paper, land: !!land, per, cols }); }
   if (d.p) setPage({ [d.p]: d.p === 'paper' ? d.v : d.p === 'land' ? d.v === '1' : +d.v });
-  if (b.id === 'p-reset') { const old = clone(ct()), c = ct(); setPage({ size: 100, margin: 10, gap: 8 }); delete c.page.widths; for (const it of c.items) for (const k of ['size', 'room', 'tall', 'fill']) delete it[k]; touch(); toast('크기와 여백을 되돌렸습니다.', () => { c.page = old.page; c.items = old.items; all(); touch(); }); }
+  if (b.id === 'p-reset') { const old = clone(ct()), c = ct(); setPage({ size: 100, margin: 10, gap: 8 }); delete c.page.widths; for (const it of c.items) for (const k of ['size', 'room', 'tall', 'fill', 'st', 'pz']) delete it[k]; touch(); toast('크기와 여백을 되돌렸습니다.', () => { c.page = old.page; c.items = old.items; all(); touch(); }); }
   drawPaper(); (b.id ? $('#' + b.id) : d.pre ? $(`#paper [data-pre="${d.pre}"]`) : $(`#paper [data-p="${d.p}"][data-v="${d.v}"]`))?.focus();
 });
 $('#modes').onclick = e => { const m = e.target.dataset.m; if (!m) return; for (const b of $('#modes').children) b.setAttribute('aria-pressed', b === e.target); $('#songs').hidden = m !== 'songs'; $('#paper').hidden = m !== 'paper'; if (m === 'paper') drawPaper(); };
@@ -533,6 +602,10 @@ $('#list').addEventListener('click', e => {
   const li = b.closest('li'), i = +li.dataset.i, L = ct().items, it = L[i], a = b.dataset.a, v = b.dataset.v;
   if (a === 'open') { S.open = S.open === it.id ? null : it.id; drawList(); return; }
   if (a === 'edit') { editor(it.song); return; }
+  if (a === 'crop') { cropper(it); return; }
+  if (a === 'col') setCol(i, +v);
+  if (a === 'join') setJoin(i);
+  if (a === 'ratio') ratio(it);
   if (a === 'up' || a === 'down') { it.key = Core.semis(it.key, a === 'up' ? 1 : -1); toStaff(it); }
   if ((a === 'up' || a === 'down') && !S.songs[it.song]?.abc && !S.songs[it.song]?.chart) toast('이 곡에는 음표와 코드가 아직 없어 악보는 그대로입니다. 곡 아래의 안내를 봐 주세요.');
   if (a === 'tok' || a === 'back') delete it.formAll;
@@ -606,8 +679,11 @@ const dlg = $('#dlg');
 const show = (html, small) => { dlg.className = small ? 'small' : ''; dlg.innerHTML = html; if (!dlg.open) dlg.showModal(); dlg.scrollTop = 0; };
 const close = () => { ctl?.abort(); draft = null; dlg.close(); };
 dlg.addEventListener('cancel', e => { e.preventDefault(); if (draft?.dirty) toast('저장하지 않은 내용이 있습니다. 저장이나 취소를 눌러 주세요.'); else close(); });
-const addItem = id => { const it = item(id); ct().items.push(it); S.open = it.id; drawList(); touch(); };
+const addItem = id => { const it = item(id), last = rowsOf().pop();
+  if (addCol && nCols() > 1) { it.col = addCol; if (last?.length >= Paper.page(ct()).per) it.join = true; for (const o of last || []) if (o.col === addCol) { delete o.tall; delete o.fill; } toast(`${addCol}단에 넣었습니다.`); }
+  ct().items.push(it); S.open = it.id; drawList(); touch(); };
 
+$('#addcol').onclick = e => { const v = e.target.dataset.v; if (v === undefined) return; addCol = +v; for (const b of $('#addcol').querySelectorAll('button')) b.setAttribute('aria-pressed', b === e.target); };
 $('#add').onclick = e => {
   const a = e.target.dataset.add;
   if (a === 'blank') editor(null);
@@ -644,6 +720,110 @@ const tube = () => {
     if (!r) return;
     take(s, r, 'tube'); editor(null, s);
   };
+};
+
+/* 악보 자르기 */
+// 글자와 음표가 있는 범위를 찾아 둘레의 빈 종이를 뺀다
+const inkBox = img => {
+  const z = Math.min(1, 700 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.max(1, Math.round(img.naturalWidth * z)), h = Math.max(1, Math.round(img.naturalHeight * z)), cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d', { willReadFrequently: true }); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.drawImage(img, 0, 0, w, h);
+  const D = g.getImageData(0, 0, w, h).data, X = Array(w).fill(0), Y = Array(h).fill(0);
+  for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) if (D[i] + D[i + 1] + D[i + 2] < 420) { X[x]++; Y[y]++; }
+  const ends = L => { const a = L.findIndex(v => v > 1), b = L.length - 1 - [...L].reverse().findIndex(v => v > 1); return a < 0 ? null : [Math.max(0, a / L.length - .012), Math.min(1, (b + 1) / L.length + .012)]; };
+  const x = ends(X), y = ends(Y); return x && y && x[1] - x[0] > .05 && y[1] - y[0] > .03 ? { x: x[0], y: y[0], w: x[1] - x[0], h: y[1] - y[0] } : null;
+};
+// 분석해서 새로 그린 악보 자르기. 고른 마디나 줄만 남기므로 키와 크기를 바꿔도 그대로 따라온다.
+const cutter = it => {
+  const s = S.songs[it.song], staff = cutKind(it) === 'bars', f = staff ? 'bars' : 'lines', unit = staff ? '마디' : '줄', sh = Core.shift(s.key, it.key), L = (s.chart || '').split('\n');
+  const T = staff ? Paper.strips(Core.abc(Paper.pickVerses(s.abc, it.verses), sh)) : null;
+  if (staff && !T) { toast('이 악보는 마디를 나눌 수 없어 자르지 못합니다. 원본으로 바꾸면 사진을 자를 수 있습니다.'); return; }
+  const n = staff ? T.n : L.length, every = staff ? Array.from({ length: n }, (_, i) => i) : L.flatMap((l, i) => l.trim() ? [i] : []);
+  let on = new Set(it[f]?.n === n ? it[f].keep : every);
+  const btn = (i, css, body, name) => `<button type="button" class="cu" data-u="${i}" style="${css}" aria-label="${esc(name)}">${body}</button>`;
+  const text = l => esc(Core.chart(l, sh)).replace(/\[([^\]]+)\]/g, '<b>$1</b>');
+  const body = staff ? T.lines.map(l => `<div class="cl"><img src="${esc(l.src)}" alt="" draggable="false">${l.bars.map(b => btn(b.i, `left:${pc(b.x)};width:${pc(b.w)}`, '', b.i + 1 + '번째 마디')).join('')}</div>`).join('')
+    : L.map((l, i) => l.trim() ? btn(i, '', /^#/.test(l) ? `<mark>${esc(l.replace(/^#+\s*/, ''))}</mark>` : text(l), l) : '').join('');
+  show(`<h2 id="dlgt">악보 자르기</h2><div class="stack"><p class="hint">악보 위를 끌면 그 안의 ${unit}만 남습니다. ${unit} 하나를 누르면 빠지거나 다시 들어갑니다. 악보 자체는 바뀌지 않고 이 콘티에만 적용됩니다.</p>
+  <div id="c-stage"><div id="c-set" class="${f}">${body}<i id="c-drag" hidden></i></div></div>
+  <div class="acts"><button id="c-full" type="button">전체로 되돌리기</button><span class="hint" id="c-n" role="status"></span></div></div>
+  <div class="foot"><button id="x">취소</button><button id="c-ok" class="mark">자른 부분 넣기</button></div>`);
+  const box = $('#c-set'), U = [...box.querySelectorAll('.cu')];
+  if (staff) box.style.width = `min(100%, max(300px, ${(58 * T.lines[0].w / T.lines.reduce((t, l) => t + l.h, 0)).toFixed(1)}vh))`;
+  const mark = () => { for (const b of U) b.setAttribute('aria-pressed', on.has(+b.dataset.u)); $('#c-n').textContent = on.size === every.length ? `전체 ${every.length}${unit}` : `${every.length}${unit} 가운데 ${on.size}${unit} 넣기`; };
+  const flip = i => { if (on.has(i)) on.delete(i); else on.add(i); mark(); };
+  let d = null;
+  box.onpointerdown = e => { if (e.button) return; box.setPointerCapture(e.pointerId); d = { x: e.clientX, y: e.clientY, hit: e.target.closest('.cu'), was: new Set(on), moved: false }; };
+  box.onpointermove = e => {
+    if (!d) return; if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 8) return; d.moved = true;
+    const l = Math.min(d.x, e.clientX), r = Math.max(d.x, e.clientX), t = Math.min(d.y, e.clientY), b = Math.max(d.y, e.clientY), o = box.getBoundingClientRect(), g = $('#c-drag');
+    g.hidden = false; Object.assign(g.style, { left: l - o.left + 'px', top: t - o.top + 'px', width: r - l + 'px', height: b - t + 'px' });
+    // 조금 스친 칸은 빼고, 가운데가 들어왔거나 처음과 끝을 짚은 칸을 고른다
+    const inX = q => (r > (q.left + q.right) / 2 && l < (q.left + q.right) / 2) || [d.x, e.clientX].some(x => x > q.left && x < q.right), inY = q => Math.min(b, q.bottom) - Math.max(t, q.top) > q.height * .3 || [d.y, e.clientY].every(y => y > q.top && y < q.bottom);
+    on = new Set(U.filter(u => { const q = u.getBoundingClientRect(); return (!staff || inX(q)) && inY(q); }).map(u => +u.dataset.u)); mark();
+  };
+  box.onpointerup = () => { if (!d) return; const { moved, hit, was } = d; d = null; $('#c-drag').hidden = true; if (!moved) { if (hit) flip(+hit.dataset.u); } else if (!on.size) { on = was; mark(); } };
+  box.onpointercancel = () => { if (d) { on = d.was; d = null; $('#c-drag').hidden = true; mark(); } };
+  box.onclick = e => { if (e.detail === 0 && e.target.closest('.cu')) flip(+e.target.closest('.cu').dataset.u); };
+  $('#c-full').onclick = () => { on = new Set(every); mark(); }; $('#x').onclick = close;
+  $('#c-ok').onclick = () => {
+    const now = ct().items.find(x => x.id === it.id); if (!now) { close(); return; }
+    if (!on.size) { toast(`넣을 ${unit}${staff ? '를' : '을'} 하나 이상 골라 주세요.`); return; }
+    const old = clone(now); if (on.size === every.length) delete now[f]; else now[f] = { n, keep: [...on].sort((a, b) => a - b) };
+    close(); drawList(); touch(); toast('고른 부분을 콘티에 넣었습니다.', () => { const i = ct().items.findIndex(x => x.id === old.id); if (i >= 0) { ct().items[i] = old; drawList(); touch(); } });
+  };
+  mark();
+};
+const cropper = async it => {
+  if (cutKind(it) !== 'image') { cutter(it); return; }
+  const ids = S.songs[it.song]?.images || [], im = await Promise.all(ids.map(getImage)), FULL = { x: 0, y: 0, w: 1, h: 1, off: false }, MIN = .03;
+  const P = ids.map((id, i) => ({ ...FULL, ...it.crop?.find(r => r.id === id), id, img: im[i] })).filter(p => p.img); let k = 0;
+  if (!P.length) { toast('원본 사진을 찾지 못했습니다. 악보 수정에서 사진을 다시 올려 주세요.'); return; }
+  const EDGE = [['nw', '왼쪽 위'], ['n', '위쪽'], ['ne', '오른쪽 위'], ['e', '오른쪽'], ['se', '오른쪽 아래'], ['s', '아래쪽'], ['sw', '왼쪽 아래'], ['w', '왼쪽']];
+  show(`<h2 id="dlgt">악보 자르기</h2><div class="stack"><p class="hint">악보 위를 끌어 넣을 부분을 고르고, 테두리를 끌어 맞춥니다. 원본 사진은 그대로 남아 언제든 다시 고칠 수 있습니다.</p>
+  ${P.length > 1 ? `<div class="seg" role="group" aria-label="쪽">${P.map((_, i) => `<button type="button" data-pg="${i}">${i + 1}쪽</button>`).join('')}</div>` : ''}
+  <div id="c-stage"><div id="c-pic"><img id="c-img" alt="자를 원본 악보" draggable="false"><div id="c-clip"><i id="c-shade"></i></div><div id="c-box">${EDGE.map(([e, t]) => `<button type="button" class="ch" data-e="${e}" aria-label="${t} 테두리"></button>`).join('')}</div></div></div>
+  <div class="acts"><button id="c-ink" type="button">빈 여백 잘라내기</button><button id="c-full" type="button">전체로 되돌리기</button>${P.length > 1 ? '<label class="check"><input id="c-off" type="checkbox">이 쪽은 넣지 않기</label>' : ''}</div></div>
+  <div class="foot"><button id="x">취소</button><button id="c-ok" class="mark">자른 부분 넣기</button></div>`);
+  const pic = $('#c-pic'), paintBox = () => {
+    const p = P[k]; for (const e of [$('#c-shade'), $('#c-box')]) Object.assign(e.style, { left: pc(p.x), top: pc(p.y), width: pc(p.w), height: pc(p.h) });
+    pic.classList.toggle('off', p.off); if ($('#c-off')) $('#c-off').checked = p.off;
+  };
+  const turnTo = i => { k = i; $('#c-img').src = P[k].img.src; dlg.querySelectorAll('[data-pg]').forEach((b, j) => b.setAttribute('aria-pressed', j === k)); paintBox(); };
+  // 고른 변을 dx, dy만큼 옮긴다
+  const pull = (p, o, e, dx, dy) => {
+    let l = o.x, t = o.y, r = o.x + o.w, b = o.y + o.h;
+    if (e === 'move') { l = clamp(l + dx, 0, 1 - o.w); t = clamp(t + dy, 0, 1 - o.h); r = l + o.w; b = t + o.h; }
+    if (e.includes('w')) l = clamp(l + dx, 0, r - MIN); if (/^[ns]?e$/.test(e)) r = clamp(r + dx, l + MIN, 1);
+    if (/^n/.test(e)) t = clamp(t + dy, 0, b - MIN); if (/^s/.test(e)) b = clamp(b + dy, t + MIN, 1);
+    Object.assign(p, { x: l, y: t, w: r - l, h: b - t });
+  };
+  let d = null; const pos = e => { const r = $('#c-img').getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+  pic.onpointerdown = e => {
+    if (e.button || P[k].off) return; const [x, y] = pos(e), p = P[k], h = e.target.dataset.e, full = p.w > .99 && p.h > .99, inside = x > p.x && x < p.x + p.w && y > p.y && y < p.y + p.h;
+    e.preventDefault(); if (h) e.target.focus({ preventScroll: true }); pic.setPointerCapture(e.pointerId); d = { x, y, o: { ...p }, e: h || (inside && !full ? 'move' : 'new') };
+  };
+  pic.onpointermove = e => {
+    if (!d) return; const [x, y] = pos(e), p = P[k];
+    if (d.e !== 'new') pull(p, d.o, d.e, x - d.x, y - d.y);
+    else if (Math.abs(x - d.x) > MIN && Math.abs(y - d.y) > MIN) { const c = v => clamp(v, 0, 1), l = c(Math.min(x, d.x)), t = c(Math.min(y, d.y)), w = c(Math.max(x, d.x)) - l, h = c(Math.max(y, d.y)) - t; if (w >= MIN && h >= MIN) Object.assign(p, { x: l, y: t, w, h }); }
+    paintBox();
+  };
+  pic.onpointerup = pic.onpointercancel = () => { d = null; };
+  pic.onkeydown = e => { const v = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], h = e.target.dataset.e; if (!v || !h) return; e.preventDefault(); pull(P[k], { ...P[k] }, h, v[0] * .01, v[1] * .01); paintBox(); };
+  dlg.querySelectorAll('[data-pg]').forEach(b => { b.onclick = () => turnTo(+b.dataset.pg); });
+  $('#c-ink').onclick = () => { const r = inkBox(P[k].img); if (r) { Object.assign(P[k], r); paintBox(); } else toast('여백을 찾지 못했습니다. 직접 끌어서 골라 주세요.'); };
+  $('#c-full').onclick = () => { Object.assign(P[k], FULL); paintBox(); };
+  if ($('#c-off')) $('#c-off').onchange = e => { P[k].off = e.target.checked; paintBox(); };
+  $('#x').onclick = close;
+  $('#c-ok').onclick = () => {
+    const now = ct().items.find(x => x.id === it.id), r4 = v => Math.round(v * 1e4) / 1e4; if (!now) { close(); return; }
+    if (P.every(p => p.off)) { toast('한 쪽은 남겨 두어야 합니다.'); return; }
+    const list = P.filter(p => p.off || p.w < .999 || p.h < .999).map(({ id, x, y, w, h, off }) => ({ id, x: r4(x), y: r4(y), w: r4(w), h: r4(h), off })), old = clone(now);
+    if (list.length) now.crop = list; else delete now.crop;
+    const from = now.view; now.view = 'image'; close(); drawList(); touch();
+    toast(from === 'image' ? '고른 부분을 콘티에 넣었습니다.' : '고른 부분을 원본 악보로 넣었습니다.', () => { const i = ct().items.findIndex(x => x.id === old.id); if (i >= 0) { ct().items[i] = old; drawList(); touch(); } });
+  };
+  turnTo(0);
 };
 
 /* 곡 편집기 */
@@ -755,7 +935,7 @@ const sheet = async files => {
   const r = await busy($('#e-st'), manual() ? '사진을 넣는 중' : '악보를 읽는 중, 보통 1~3분 걸립니다.', async signal => {
     srcs = await toPages(files);
     const ids = [];
-    try { for (const s of srcs) ids.push(await putImage(await toJpeg(s, 0, 0, s.naturalWidth || s.width, s.naturalHeight || s.height, 1800))); }
+    try { for (const s of srcs) ids.push(await putImage(await toJpeg(s, 0, 0, s.naturalWidth || s.width, s.naturalHeight || s.height, 2200))); }
     catch (e) { console.warn('upload', e); toast('원본 사진은 보관하지 못했습니다(' + (e?.code || '오류') + '). 악보 분석은 계속합니다.'); }
     if (draft !== d) return null;
     d.song.images = ids; d.dirty = true; drawSrc();
@@ -922,12 +1102,14 @@ const sermonDlg = () => {
 /* 곡과 콘티를 파일로 주고받기 */
 const MARK = 'chanyang-conti';
 const pack = async (contis, songs, pics) => {
-  const out = { app: MARK, v: 1, contis: clone(contis), songs: {} };
+  const out = { app: MARK, v: 1, contis: clone(contis), songs: {} }, order = {};
   for (const id of songs) {
     const s = S.songs[id]; if (!s) continue;
     const { images, ...rest } = clone(s); out.songs[id] = rest;
-    if (pics) { const L = (await Promise.all((images || []).map(getImage))).filter(Boolean); rest.pics = []; for (const i of L) rest.pics.push(await dataUrl(await toJpeg(i, 0, 0, i.naturalWidth, i.naturalHeight, 1800))); }
+    if (pics) { const got = await Promise.all((images || []).map(getImage)), L = got.filter(Boolean); order[id] = (images || []).filter((_, i) => got[i]); rest.pics = []; for (const i of L) rest.pics.push(await dataUrl(await toJpeg(i, 0, 0, i.naturalWidth, i.naturalHeight, 1800))); }
   }
+  // 사진의 id는 받는 쪽에서 달라지므로 자른 자리는 몇 번째 사진인지로 적는다
+  for (const c of Object.values(out.contis)) for (const i of c.items || []) if (i.crop) i.crop = i.crop.flatMap(r => { const n = (order[i.song] || []).indexOf(r.id); return n < 0 ? [] : [{ ...r, id: undefined, n }]; });
   return new Blob([JSON.stringify(out)], { type: 'application/json' });
 };
 const list = (v, n, m) => (Array.isArray(v) ? v : []).map(x => str(x, m)).filter(Boolean).slice(0, n);
@@ -938,12 +1120,20 @@ const songIn = s => tidy({
   ...blank(), title: str(s.title) || '제목 없음', artist: str(s.artist), key: Core.key(str(s.key))?.name || 'G', meter: str(s.meter, 12), bpm: num(s.bpm, 20, 300) ?? null, form: Core.form(str(s.form, 400)).join(' '),
   chart: str(s.chart, 20000), abc: str(s.abc, 20000), url: /^https:\/\//.test(s.url) ? str(s.url, 500) : '', videoKey: Core.key(str(s.videoKey))?.name, unsure: s.unsure && list(s.unsure, 8, 200), sources: s.sources && list(s.sources, 5, 500).filter(u => /^https?:\/\//.test(u))
 });
+const cropIn = (v, images) => {
+  const L = (Array.isArray(v) ? v : []).slice(0, 4).flatMap(r => {
+    const id = Number.isInteger(r?.n) ? images[r.n] : images.find(x => x === r?.id), x = num(r?.x, 0, .97), y = num(r?.y, 0, .97), w = num(r?.w, .03, 1), h = num(r?.h, .03, 1);
+    return id && [x, y, w, h].every(n => n !== undefined) ? [{ id, x, y, w: Math.min(w, 1 - x), h: Math.min(h, 1 - y), off: r.off === true }] : [];
+  });
+  return L.length && !(L.length >= images.length && L.every(r => r.off)) ? L : undefined;
+};
+const keepIn = v => { const n = num(v?.n, 1, 5000), k = Array.isArray(v?.keep) ? [...new Set(v.keep.filter(i => Number.isInteger(i) && i >= 0 && i < n))] : []; return n && k.length ? { n, keep: k } : undefined; };
 const contiIn = (c, ids) => {
   const p = c.page && typeof c.page === 'object' ? c.page : null, W = p && Array.isArray(p.widths) && p.widths.length <= 6 && p.widths.every(w => num(w, 1, 1e4)) ? p.widths : undefined;
   return tidy({
     title: str(c.title), date: /^\d{4}-\d\d-\d\d$/.test(c.date) ? c.date : '', leader: str(c.leader), memo: str(c.memo, 2000), cover: !!c.cover, at: Date.now(), picks: c.picks ? picksIn(c.picks) : undefined,
     page: Paper.page(p ? { page: tidy({ paper: p.paper === 'A4' ? 'A4' : 'A3', land: !!p.land, per: Math.round(num(p.per, 1, 6) ?? 4), cols: Math.round(num(p.cols, 0, 6) ?? 0), size: num(p.size, 50, 200), margin: num(p.margin, 0, 40), gap: num(p.gap, 0, 40), widths: W }) } : { layout: str(c.layout) }),
-    items: (Array.isArray(c.items) ? c.items : []).filter(i => i && Object.hasOwn(ids, i.song)).slice(0, 40).map(i => ({ id: uid(), song: ids[i.song], key: Core.key(str(i.key))?.name || S.songs[ids[i.song]].key, form: str(i.form, 400), note: str(i.note, 2000), view: VIEWS.some(([v]) => v === i.view) ? i.view : 'staff', size: num(i.size, 50, 200), room: num(i.room, 10, 400), tall: num(i.tall, 0, 100), fill: i.fill ? true : undefined, verses: Array.isArray(i.verses) && i.verses.length ? i.verses.filter(v => Number.isInteger(v) && v > 0 && v < 10).slice(0, 9) : undefined, formAll: typeof i.formAll === 'string' ? str(i.formAll, 400) : undefined }))
+    items: (Array.isArray(c.items) ? c.items : []).filter(i => i && Object.hasOwn(ids, i.song)).slice(0, 40).map(i => ({ id: uid(), song: ids[i.song], key: Core.key(str(i.key))?.name || S.songs[ids[i.song]].key, form: str(i.form, 400), note: str(i.note, 2000), view: VIEWS.some(([v]) => v === i.view) ? i.view : 'staff', size: num(i.size, 50, 200), room: num(i.room, 10, 400), tall: num(i.tall, 0, 100), fill: i.fill ? true : undefined, col: Math.round(num(i.col, 0, 6) ?? 0) || undefined, join: i.join ? true : undefined, st: num(i.st, .02, 50), pz: num(i.pz, .02, 1), bars: keepIn(i.bars), lines: keepIn(i.lines), crop: cropIn(i.crop, S.songs[ids[i.song]]?.images || []), verses: Array.isArray(i.verses) && i.verses.length ? i.verses.filter(v => Number.isInteger(v) && v > 0 && v < 10).slice(0, 9) : undefined, formAll: typeof i.formAll === 'string' ? str(i.formAll, 400) : undefined }))
   });
 };
 const sameSong = s => { const { images, pics, ...r } = s; return canon(songIn(r)); };

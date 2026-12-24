@@ -91,6 +91,48 @@ const Paper = (() => {
     }
     return bars.length > 1 ? { head, bars, lines: lines.length } : null;
   };
+  const barLine = part => {
+    const out = [part.map(b => b.pre + b.m.trim() + ' ' + b.bar).join(' ')], vs = Math.max(...part.map(b => b.w.length));
+    for (let v = 0; v < vs; v++) if (part.some(b => b.w[v])) out.push('w: ' + part.map(b => b.w[v] || Array(b.n).fill('*').join(' ')).filter(Boolean).join(' '));
+    return out;
+  };
+  // 고른 마디만 남긴다. 빠진 마디에서 바뀐 조와 박자는 다음 마디로 넘긴다. 마디 수가 달라졌으면(악보를 고쳤으면) 자르지 않는다.
+  const FIELD = /\[([KLM]):[^\]]*\]/g;
+  const pickBars = (abc, cut) => {
+    const T = cut?.keep?.length ? barsOf(abc || '') : null; if (!T || T.bars.length !== cut.n) return abc;
+    const on = new Set(cut.keep), out = [...T.head], per = T.bars.length / T.lines / 2; let row = [], held = {};
+    T.bars.forEach((b, i) => {
+      if (on.has(i)) { const f = Object.values(held).join(''); held = {}; row.push(f ? { ...b, m: f + b.m } : b); }
+      else for (const m of b.m.matchAll(FIELD)) held[m[1]] = m[0];
+      if (b.brk && row.length >= per) { out.push(...barLine(row)); row = []; }
+    });
+    if (row.length) out.push(...barLine(row));
+    return out.length > T.head.length ? out.join('\n') : abc;
+  };
+  // 자르기 화면용. 보표를 한 단씩 그리고 마디마다 가로 자리를 0~1로 알려 준다.
+  const strips = (abc, width = 760) => {
+    const T = barsOf(abc || ''); if (!T) return null;
+    const lines = []; let row = [], held = {};
+    T.bars.forEach((b, i) => {
+      row.push({ b, i }); if (!b.brk) return;
+      const head = lines.length && T.head.some(l => /^L:/.test(l)) ? T.head.map(l => /^M:/.test(l) ? 'M:none' : l) : T.head;
+      const { out, tune } = engrave([...head, ...barLine(row.map((r, j) => j ? r.b : { ...r.b, m: Object.values(held).join('') + r.b.m }))].join('\n'), width);
+      for (const r of row) for (const m of r.b.m.matchAll(FIELD)) held[m[1]] = m[0];
+      if (out) {
+        const xs = []; let from = null, any = false;
+        for (const l of tune?.lines || []) for (const e of l.staff?.[0]?.voices?.[0] || []) {
+          const x = e.abselem?.x; if (typeof x !== 'number') continue;
+          if (e.el_type === 'note') { from ??= x - 12; any = true; } else if (e.el_type === 'bar' && any) { xs.push(x + (e.abselem.w || 0)); any = false; }
+        }
+        if (any) xs.push(out.w);
+        const sum = row.reduce((t, r) => t + r.b.k + 1, 0); let at = 0;
+        const edge = xs.length === row.length ? [Math.max(0, from), ...xs] : [0, ...row.map(r => (at += r.b.k + 1) / sum * out.w)];
+        lines.push({ ...out, bars: row.map((r, j) => ({ i: r.i, x: edge[j] / out.w, w: (Math.min(out.w, edge[j + 1]) - edge[j]) / out.w })) });
+      }
+      row = [];
+    });
+    return lines.length ? { lines, n: T.bars.length } : null;
+  };
   // 절 고르기. 보표 한 단 아래의 w: 줄이 차례로 1절, 2절, …이다.
   const systems = L => { const out = []; L.forEach((l, i) => { if (/^w:/.test(l)) out[out.length - 1]?.w.push(i); else if (l.trim() && !/^([A-Za-z]:|%)/.test(l)) out.push({ i, w: [] }); }); return out; };
   const verses = abc => Math.max(0, ...systems((abc || '').split('\n')).map(s => s.w.length));
@@ -137,6 +179,15 @@ const Paper = (() => {
     if (!keep?.length || !chartVerses(t).some(v => keep.includes(v))) return t;
     let on = true; return t.split('\n').filter(l => { if (/^#/.test(l)) { const v = headVerses(l); on = !v.length || v.some(x => keep.includes(x)); } return on; }).join('\n');
   };
+  // 고른 줄만 남긴다. 줄 번호를 붙여 두고 절을 고른 다음에 뺀다.
+  const pickLines = (t, keep, cut) => {
+    const L = (t || '').split('\n'); if (!cut?.keep?.length || L.length !== cut.n) return pickChart(t, keep);
+    const on = new Set(cut.keep), out = []; let last = false;
+    for (const l of pickChart(L.map((l, i) => l + '\u0001' + i).join('\n'), keep).split('\n')) {
+      const [s, i] = l.split('\u0001'); if (s.trim()) last = on.has(+i); if (last) out.push(s);
+    }
+    return out.some(l => l.trim()) ? out.join('\n') : pickChart(t, keep);
+  };
   // 마디를 n줄로 고르게 나눈다. 원본에서 줄이 바뀌던 자리를 먼저 고른다.
   const rows = (T, n) => {
     const B = T.bars, N = B.length, sum = [0]; B.forEach((b, i) => sum.push(sum[i] + b.k + 1.5 + (b.m.match(/"/g) || []).length * .3));
@@ -148,9 +199,7 @@ const Paper = (() => {
     const cuts = []; for (let r = n, j = N; r > 0; r--) { cuts.unshift([from[r][j], j]); j = from[r][j]; }
     const out = [...T.head];
     for (const [i, j] of cuts) {
-      const part = B.slice(i, j); out.push(part.map(b => b.pre + b.m.trim() + ' ' + b.bar).join(' '));
-      const vs = Math.max(...part.map(b => b.w.length));
-      for (let v = 0; v < vs; v++) if (part.some(b => b.w[v])) out.push('w: ' + part.map(b => b.w[v] || Array(b.n).fill('*').join(' ')).filter(Boolean).join(' '));
+      out.push(...barLine(B.slice(i, j)));
     }
     return out.join('\n');
   };
@@ -274,6 +323,10 @@ const Paper = (() => {
     return tokens.length ? cy + h - y : 0;
   };
 
+  // 원본 사진의 크기. 여러 쪽은 같은 높이로 나란히 놓는다. st는 가로로 늘인 정도, z는 칸 안에서의 크기.
+  const IG = 10, shape = im => ({ A: im.reduce((t, g) => t + g.width / g.height, 0), ig: IG * Math.max(0, im.length - 1) });
+  const imgFit = (u, w, bh) => { const h = Math.min(bh, Math.max(10, w - u.ig) / (u.A * u.st)) * u.iz; return { w: u.A * u.st * h + u.ig, h }; };
+
   const drawSong = async (c, it, n, x, y, w, h) => {
     const k = Math.max(.8, Math.min(1.15, w / 640)), warn = [];
     c.fillStyle = WINE; c.fillRect(x, y, 34 * k, 34 * k);
@@ -292,7 +345,7 @@ const Paper = (() => {
       for (const l of it.note.split('\n').slice(0, 3)) { text(c, l, x, cy + 14 * k, 14 * k, { b: 1, c: WINE, max: w }); cy += 20 * k; }
     }
     cy += 6 * k;
-    const bh = Math.max(20, y + h - cy); let end = y + h;
+    const top = cy - y, bh = Math.max(20, y + h - cy); let end = y + h;
     const empty = m => { text(c, m, x + w / 2, cy + Math.min(bh / 2, 120), 15 * k, { c: SOFT, a: 'center', max: w }); };
     if (it.view === 'staff') {
       const f = it.abc ? await fitStaff(it.abc, w, bh, it.size, it.fill) : null;
@@ -308,12 +361,13 @@ const Paper = (() => {
     } else {
       const im = it.imgs || [];
       if (im.length) {
-        const cw = (w - 10 * (im.length - 1)) / im.length;
-        im.forEach((g, i) => { const z = Math.min(cw / g.width, bh / g.height) * Math.min(1, it.size); c.drawImage(g, x + i * (cw + 10) + (cw - g.width * z) / 2, cy, g.width * z, g.height * z); if (!i) end = cy; end = Math.max(end, cy + g.height * z); });
+        const f = imgFit(it, w, bh); let gx = x + (w - f.w) / 2;
+        for (const g of im) { const gw = g.width / g.height * it.st * f.h; c.drawImage(g, gx, cy, gw, f.h); gx += gw + IG; }
+        end = cy + f.h;
         if (it.key !== it.song.key) warn.push('원본 사진은 ' + it.song.key + ' 키 그대로입니다. 바뀐 키는 오선보에서 보입니다');
       } else empty('원본 악보 이미지가 없습니다.');
     }
-    return { warn, end: Math.min(end, y + h) };
+    return { warn, top, end: Math.min(end, y + h) };
   };
 
   const pageHead = (c, L, ct) => {
@@ -326,7 +380,7 @@ const Paper = (() => {
   const dateText = s => { const [y, m, d] = s.split('-').map(Number), t = new Date(y, m - 1, d); return y + '년 ' + m + '월 ' + d + '일 (' + '일월화수목금토'[t.getDay()] + ')'; };
   const mk = L => {
     const cv = document.createElement('canvas'); cv.width = L.w * SCALE; cv.height = L.h * SCALE;
-    const c = cv.getContext('2d'); c.scale(SCALE, SCALE); c.fillStyle = '#fff'; c.fillRect(0, 0, L.w, L.h);
+    const c = cv.getContext('2d'); c.scale(SCALE, SCALE); c.imageSmoothingQuality = 'high'; c.fillStyle = '#fff'; c.fillRect(0, 0, L.w, L.h);
     return [cv, c];
   };
 
@@ -355,16 +409,29 @@ const Paper = (() => {
     return raw.map(v => sum > 1 ? v / sum : v);
   };
   const widthsOf = P => { const n = colsOf(P), w = P.widths?.length === n ? P.widths : Array(n).fill(1), t = w.reduce((a, b) => a + b, 0); return w.map(v => v / t); };
+  // 곡을 장마다 나눈다. join이 켜진 곡은 장이 차 있어도 앞 장에 함께 들어간다.
+  const split = (units, per) => { const out = []; for (const u of units) { const last = out[out.length - 1]; if (!last || (last.length >= per && !u.join)) out.push([u]); else last.push(u); } return out; };
+  // 단을 고른 곡(col)은 그 단에, 나머지는 빈 단부터 차례로 채운다.
+  const columns = (part, per, cols) => {
+    const own = u => u.col >= 1 && u.col <= cols, set = Array(cols).fill(0), auto = Array(cols).fill(0);
+    for (const u of part) if (own(u)) set[u.col - 1]++;
+    let left = Math.max(per, part.length) - set.reduce((a, b) => a + b, 0);
+    for (let q = 0; q < cols && left > 0; q++) if (!set[q]) { auto[q]++; left--; }
+    for (; left > 0; left--) { let k = 0; for (let q = 1; q < cols; q++) if (auto[q] < auto[k] || (auto[q] === auto[k] && set[q] < set[k])) k = q; auto[k]++; }
+    const out = Array.from({ length: cols }, () => []); let q = 0;
+    for (const u of part) { if (own(u)) { out[u.col - 1].push(u); continue; } while (!auto[q]) q++; auto[q]--; out[q].push(u); }
+    return out;
+  };
   const place = (ct, units) => {
     const P = page(ct), [a, b] = SIZE[P.paper] || SIZE.A3, cols = colsOf(P), per = P.per, ws = widthsOf(P);
     const L = { w: Math.round((P.land ? b : a) * MM), h: Math.round((P.land ? a : b) * MM), m: P.margin * MM, paper: P.paper, land: P.land };
     const g = P.gap * MM, top = L.m + 48, H = L.h - top - Math.max(L.m, 30), all = L.w - L.m * 2 - g * (cols - 1), sheets = [];
-    for (let p = 0; p < units.length; p += per) {
-      const part = units.slice(p, p + per), boxes = []; let x = L.m;
-      for (let q = 0, i = 0; q < cols; q++) {
-        const col = part.slice(i, i + Math.ceil((per - i) / (cols - q))), free = H - g * (col.length - 1), sh = share(col); let y = top;
+    for (const part of split(units, per)) {
+      const boxes = [], C = columns(part, per, cols); let x = L.m;
+      for (let q = 0; q < cols; q++) {
+        const col = C[q], free = H - g * (col.length - 1), sh = share(col); let y = top;
         col.forEach((u, r) => { boxes.push({ u, q, r, share: sh[r], free, x, y, w: all * ws[q], h: free * sh[r] }); y += free * sh[r] + g; });
-        i += col.length; x += all * ws[q] + g;
+        x += all * ws[q] + g;
       }
       sheets.push(boxes);
     }
@@ -376,9 +443,10 @@ const Paper = (() => {
     const per = page(ct).per, pages = [];
     const units = [];
     items.forEach((it, i) => {
-      if (per === 1 && it.view === 'image' && it.imgs?.length > 1) it.imgs.forEach(g => units.push({ ...it, n: i + 1, imgs: [g] }));
+      if (per === 1 && it.view === 'image' && it.imgs?.length > 1) it.imgs.forEach((g, j) => units.push({ ...it, n: i + 1, imgs: [g], join: it.join && !j }));
       else units.push({ ...it, n: i + 1 });
     });
+    for (const u of units) if (u.view === 'image' && u.imgs?.length) Object.assign(u, shape(u.imgs));
     const { L, sheets } = place(ct, units);
     if (ct.cover && items.length) { const [cv, c] = mk(L); drawCover(c, L, ct, items); pages.push({ cv, label: '순서표', warn: [] }); }
     for (const boxes of sheets) {
@@ -386,12 +454,12 @@ const Paper = (() => {
       pageHead(c, L, ct);
       for (const b of boxes) {
         const r = await drawSong(c, b.u, b.u.n, b.x, b.y, b.w, b.h);
-        b.u.end = (r.end - b.y) / b.h; for (const m of r.warn) warn.push(b.u.song.title + ': ' + m);
+        b.u.end = (r.end - b.y) / b.h; b.u.top = r.top; for (const m of r.warn) warn.push(b.u.song.title + ': ' + m);
       }
       pages.push({ cv, label: part.map(u => u.n + '. ' + u.song.title + ' (' + u.key + ')').join(', '), warn, sheet: sheets.indexOf(boxes) });
     }
     pages.forEach((p, i) => text(p.cv.getContext('2d'), (i + 1) + ' / ' + pages.length, L.w / 2, L.h - 12, 12, { c: SOFT, a: 'center' }));
     return { pages, L, units };
   };
-  return { page, colsOf, widthsOf, place, barsOf, rows, verses, pickVerses, chartVerses, pickChart, render, checkBars, engrave, loadImg, dateText };
+  return { MM, page, colsOf, widthsOf, split, place, imgFit, barsOf, rows, verses, pickVerses, chartVerses, pickLines, pickBars, strips, render, checkBars, engrave, loadImg, dateText };
 })();
