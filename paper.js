@@ -4,7 +4,7 @@ const Paper = (() => {
   const INK = '#1b1416', SOFT = '#6f6266', WINE = '#6a1733', MARK = '#ffd94a', LINE = '#cfc4c7';
   // 용지 설정. 길이는 mm로 저장하고 96dpi 픽셀로 바꿔 그린다.
   const MM = 96 / 25.4, SIZE = { A4: [210, 297], A3: [297, 420] };
-  const BASE = { paper: 'A3', land: true, per: 4, cols: 0, size: 100, margin: 10, gap: 8 };
+  const BASE = { paper: 'A3', land: true, per: 4, cols: 0, size: 100, text: 100, margin: 10, gap: 8 };
   const OLD = { one: { paper: 'A4', land: false, per: 1 }, two: { paper: 'A4', land: false, per: 2 }, wide: { paper: 'A4', land: true, per: 2 }, four: { paper: 'A4', land: false, per: 4 } };
   const page = ct => ({ ...BASE, ...(ct.page || OLD[ct.layout] || {}) });
   const colsOf = p => Math.min(p.per, p.cols || (p.land ? (p.per > 4 ? 3 : p.per > 1 ? 2 : 1) : p.per > 3 ? 2 : 1));
@@ -12,7 +12,10 @@ const Paper = (() => {
   const loadImg = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
 
   const clean = abc => abc.split('\n').filter(l => !/^([TCQSRNZOABH]):/.test(l) && !/^%%/.test(l) && l.trim()).join('\n');
-  const engrave = (abc, width, sep = 46) => {
+  // 어른들이 보기 쉽게 코드와 가사를 음표보다 크게 적는다. t는 글자 크기 배율이다.
+  const CHORD = 23, LYRIC = 21;
+  const engrave = (abc, width, sep = 46, t = 1) => {
+    const px = n => Math.round(n * t);
     const box = document.createElement('div');
     box.style.cssText = 'position:absolute;left:-9999px;top:0;width:' + width + 'px';
     document.body.append(box);
@@ -20,14 +23,17 @@ const Paper = (() => {
     try {
       tune = ABCJS.renderAbc(box, clean(abc), {
         staffwidth: width, paddingleft: 4, paddingright: 4, paddingtop: 6, paddingbottom: 6,
-        format: { stretchlast: true, staffsep: sep, gchordfont: 'Arial 15 bold', vocalfont: 'Arial 13', partsfont: 'Arial 13 bold' }
+        format: { stretchlast: true, staffsep: sep, gchordfont: `Arial ${px(CHORD)} bold`, vocalfont: `Arial ${px(LYRIC)} bold`, partsfont: `Arial ${px(18)} bold` }
       })[0];
     } catch (e) { console.warn('engrave', e); }
     const svg = box.querySelector('svg');
     let out = null;
     if (svg) {
       const r = svg.getBoundingClientRect();
-      const w = parseFloat(svg.getAttribute('width')) || r.width, h = parseFloat(svg.getAttribute('height')) || r.height;
+      const w = parseFloat(svg.getAttribute('width')) || r.width; let h = parseFloat(svg.getAttribute('height')) || r.height;
+      // 위아래의 빈 곳을 잘라 그만큼 악보를 크게 그린다
+      const b = svg.getBBox(), y0 = Math.max(0, b.y - 2), y1 = Math.min(h, b.y + b.height + 3);
+      if (y1 - y0 > 20) { h = y1 - y0; svg.setAttribute('viewBox', `0 ${y0} ${w} ${h}`); }
       svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
       svg.setAttribute('width', w); svg.setAttribute('height', h);
       svg.style.cssText = 'color:' + INK;
@@ -36,12 +42,12 @@ const Paper = (() => {
     box.remove();
     return { out, tune };
   };
-  const staff = async (abc, width, sep = 46) => {
-    const k = width + '|' + sep + '|' + abc;
+  const staff = async (abc, width, sep = 46, t = 1) => {
+    const k = width + '|' + sep + '|' + t + '|' + abc;
     if (!staffCache.has(k)) {
       if (staffCache.size > 60) staffCache.clear();
       staffCache.set(k, (async () => {
-        const { out } = engrave(abc, width, sep);
+        const { out } = engrave(abc, width, sep, t);
         return out ? { img: await loadImg(out.src), w: out.w, h: out.h } : null;
       })());
     }
@@ -204,22 +210,22 @@ const Paper = (() => {
     return out.join('\n');
   };
   const sizeCache = new Map();
-  const least = abc => { if (!sizeCache.has(abc)) { if (sizeCache.size > 400) sizeCache.clear(); const { out } = engrave(abc, 120); sizeCache.set(abc, out && { abc, min: out.w * 1.06, h: out.h }); } return sizeCache.get(abc); };
+  const least = (abc, t) => { const k = t + '|' + abc; if (!sizeCache.has(k)) { if (sizeCache.size > 400) sizeCache.clear(); const { out } = engrave(abc, 120, 46, t); sizeCache.set(k, out && { abc, min: out.w * 1.06, h: out.h }); } return sizeCache.get(k); };
   // 칸의 가로와 세로에 맞춰 한 줄에 넣을 마디 수를 정한다. 음표가 가장 잘 보이는 줄 수를 고른다.
-  const fitStaff = async (abc, w, bh, size, fill) => {
-    const src = clean(abc), T = barsOf(abc), first = least(src); if (!first) return null;
+  const fitStaff = async (abc, w, bh, size, fill, t = 1) => {
+    const src = clean(abc), T = barsOf(abc), first = least(src, t); if (!first) return null;
     const want = fill ? 2 * Math.max(1, size) : 1.15 * size, zOf = c => Math.min(w / c.min, bh / c.h, want);
-    let pick = first, n = T ? T.lines : 1, top = zOf(first) * 1.08;
+    let pick = first, n = T ? T.lines : 1, top = zOf(first) * 1.03;
     // 자동일 때는 원본의 줄 나눔이 읽을 만하면 그대로 둔다
-    if (T && zOf(first) < (fill ? want : .8 * size)) for (let r = Math.max(1, Math.ceil(T.lines / 3)); r <= T.bars.length; r++) {
-      const c = least(rows(T, r)); if (!c) continue;
+    if (T && zOf(first) < (fill ? want : 1.05 * size)) for (let r = Math.max(1, Math.ceil(T.lines / 3)); r <= T.bars.length; r++) {
+      const c = least(rows(T, r), t); if (!c) continue;
       if (zOf(c) > top + .005) { top = zOf(c); pick = c; n = r; }
       if (bh / c.h < top) break;
     }
-    let z = zOf(pick) * (fill ? Math.min(1, size) : 1), s = await staff(pick.abc, Math.round(w / z)); if (!s) return null;
+    let z = zOf(pick) * (fill ? Math.min(1, size) : 1), s = await staff(pick.abc, Math.round(w / z), 46, t); if (!s) return null;
     z = Math.min(w / s.w, bh / s.h);
     const add = n > 1 ? Math.min(fill ? 110 : 16, Math.floor((bh / z - s.h) / (n - 1)) - 1) : 0;
-    if (add > 3) { const t = await staff(pick.abc, Math.round(w / z), 46 + add); if (t && t.h * z <= bh + 1) s = t; }
+    if (add > 3) { const s2 = await staff(pick.abc, Math.round(w / z), 46 + add, t); if (s2 && s2.h * z <= bh + 1) s = s2; }
     return { s, z: Math.min(w / s.w, bh / s.h) };
   };
 
@@ -245,6 +251,7 @@ const Paper = (() => {
   const text = (c, s, x, y, size, o = {}) => {
     font(c, size, o.b); c.fillStyle = o.c || INK; c.textAlign = o.a || 'left';
     let t = String(s);
+    if (o.max && o.min) while (size > o.min && c.measureText(t).width > o.max) { size -= .5; font(c, size, o.b); }
     if (o.max) while (t.length > 1 && c.measureText(t).width > o.max) t = t.slice(0, t.endsWith('…') ? -2 : -1) + '…';
     c.fillText(t, x, y);
     const w = c.measureText(t).width;
@@ -262,6 +269,7 @@ const Paper = (() => {
     if (last < line.length || chord) out.push({ chord, t: line.slice(last) });
     return out;
   };
+  const CH = 1.08; // 코드는 가사보다 조금 크게
   const chartFit = (c, body, w, h, size = 1) => {
     const lines = body.replace(/\r/g, '').split('\n');
     const measure = s => lines.map(l => {
@@ -271,13 +279,13 @@ const Paper = (() => {
       let x = 0;
       for (const q of g) {
         font(c, s); const tw = c.measureText(q.t).width;
-        font(c, s * .95, 1); const cw = q.chord ? c.measureText(q.chord).width + s * .35 : 0;
+        font(c, s * CH, 1); const cw = q.chord ? c.measureText(q.chord).width + s * .35 : 0;
         q.x = x; x += Math.max(tw, cw);
       }
-      return { g, ch, ly, w: x, h: (ch ? s * 1.15 : 0) + (ly ? s * 1.35 : s * .3) };
+      return { g, ch, ly, w: x, h: (ch ? s * 1.25 : 0) + (ly ? s * 1.35 : s * .3) };
     });
     let best;
-    for (let s = Math.round(20 * size * 2) / 2; s >= 7; s -= .5) for (const cols of [1, 2]) {
+    for (let s = Math.round(30 * size * 2) / 2; s >= 7; s -= .5) for (const cols of [1, 2]) {
       const gap = 28, cw = (w - gap * (cols - 1)) / cols, ls = measure(s);
       if (ls.some(l => l.w > cw)) continue;
       const place = []; let col = 0, y = 0;
@@ -301,9 +309,9 @@ const Paper = (() => {
         c.fillStyle = MARK; c.fillRect(lx, ly + s * .5, tw + s * .8, s * 1.25);
         text(c, l.head, lx + s * .4, ly + s * 1.42, s * .85, { b: 1 });
       } else if (l.g) {
-        const cy = ly + s, ty = ly + (l.ch ? s * 1.15 : 0) + s;
+        const cy = ly + s, ty = ly + (l.ch ? s * 1.25 : 0) + s;
         for (const q of l.g) {
-          if (q.chord) text(c, q.chord, lx + q.x, cy, s * .95, { b: 1, c: WINE });
+          if (q.chord) text(c, q.chord, lx + q.x, cy, s * CH, { b: 1, c: WINE });
           text(c, q.t, lx + q.x, ty, s);
         }
       }
@@ -312,13 +320,13 @@ const Paper = (() => {
   };
 
   const formRow = (c, tokens, x, y, w, k) => {
-    let cx = x, cy = y; const h = 24 * k;
+    let cx = x, cy = y; const h = 30 * k;
     for (const t of tokens) {
-      font(c, 14 * k, 1); const tw = c.measureText(t).width + 16 * k;
+      font(c, 20 * k, 1); const tw = c.measureText(t).width + 12 * k;
       if (cx + tw > x + w) { cx = x; cy += h + 5 * k; }
       c.fillStyle = /^[A-F](?![a-wyz])/i.test(t) ? MARK : '#f3edef'; c.fillRect(cx, cy, tw, h);
-      text(c, t, cx + 8 * k, cy + 17 * k, 14 * k, { b: 1 });
-      cx += tw + 5 * k;
+      text(c, t, cx + 6 * k, cy + 22 * k, 20 * k, { b: 1 });
+      cx += tw + 4 * k;
     }
     return tokens.length ? cy + h - y : 0;
   };
@@ -328,35 +336,42 @@ const Paper = (() => {
   const imgFit = (u, w, bh) => { const h = Math.min(bh, Math.max(10, w - u.ig) / (u.A * u.st)) * u.iz; return { w: u.A * u.st * h + u.ig, h }; };
 
   const drawSong = async (c, it, n, x, y, w, h) => {
-    const k = Math.max(.8, Math.min(1.15, w / 640)), warn = [];
+    const T = it.t || 1, k = Math.max(1, Math.min(1.4, w / 520)) * Math.max(.7, Math.min(1, h / 360)) * (1 + (T - 1) * .4), warn = [];
     c.fillStyle = WINE; c.fillRect(x, y, 34 * k, 34 * k);
     text(c, n, x + 17 * k, y + 24 * k, 19 * k, { b: 1, c: '#fff', a: 'center' });
     font(c, 24 * k, 1); const kw = c.measureText(it.key).width + 24 * k;
     c.fillStyle = MARK; c.fillRect(x + w - kw, y, kw, 34 * k);
     text(c, it.key, x + w - kw / 2, y + 26 * k, 24 * k, { b: 1, a: 'center' });
     const orig = it.key !== it.song.key ? '원키 ' + it.song.key : '';
-    if (orig) text(c, orig, x + w - kw - 8 * k, y + 23 * k, 13 * k, { a: 'right', c: SOFT });
-    text(c, it.song.title || '제목 없음', x + 44 * k, y + 25 * k, 23 * k, { b: 1, max: w - 44 * k - kw - (orig ? 76 * k : 14) });
-    let cy = y + 44 * k;
-    const meta = [it.song.artist, it.song.bpm && '♩=' + it.song.bpm, it.song.meter].filter(Boolean).join('   ');
-    if (meta) { text(c, meta, x, cy + 12 * k, 13 * k, { c: SOFT, max: w }); cy += 22 * k; }
-    if (it.form.length) cy += formRow(c, it.form, x, cy, w, k) + 8 * k;
+    if (orig) text(c, orig, x + w - kw - 8 * k, y + 24 * k, 15 * k, { a: 'right', c: SOFT });
+    const room = w - 44 * k - kw - (orig ? 82 * k : 14), tw = text(c, it.song.title || '제목 없음', x + 44 * k, y + 26 * k, 27 * k, { b: 1, min: 17 * k, max: room });
+    let cy = y + 42 * k;
+    // 작곡과 빠르기는 제목이나 송폼 옆의 빈자리에 적고, 자리가 없을 때만 한 줄을 쓴다
+    let side = '', artist = it.song.artist || '', beat = [it.song.bpm && '♩=' + it.song.bpm, it.song.meter].filter(Boolean).join('  ');
+    font(c, 15 * k); const aw = c.measureText(artist).width, bw = c.measureText(beat).width;
+    if (artist && tw + aw + 14 * k <= room) { text(c, artist, x + 44 * k + tw + 12 * k, y + 25 * k, 15 * k, { c: SOFT }); artist = ''; }
+    font(c, 20 * k, 1); const fw = it.form.reduce((t, f) => t + c.measureText(f).width + 16 * k, 0);
+    if (beat && it.form.length && fw + bw + 6 * k <= w) { side = beat; beat = ''; }
+    const meta = [artist, beat].filter(Boolean).join('   ');
+    if (meta) { text(c, meta, x, cy + 14 * k, 16 * k, { c: SOFT, max: w }); cy += 24 * k; }
+    if (side) text(c, side, x + w, cy + 21 * k, 15 * k, { a: 'right', c: SOFT });
+    if (it.form.length) cy += formRow(c, it.form, x, cy, w, k) + 6 * k;
     if (it.note) {
-      for (const l of it.note.split('\n').slice(0, 3)) { text(c, l, x, cy + 14 * k, 14 * k, { b: 1, c: WINE, max: w }); cy += 20 * k; }
+      for (const l of it.note.split('\n').slice(0, 3)) { text(c, l, x, cy + 17 * k, 18 * k, { b: 1, c: WINE, min: 13 * k, max: w }); cy += 25 * k; }
     }
     cy += 6 * k;
     const top = cy - y, bh = Math.max(20, y + h - cy); let end = y + h;
     const empty = m => { text(c, m, x + w / 2, cy + Math.min(bh / 2, 120), 15 * k, { c: SOFT, a: 'center', max: w }); };
     if (it.view === 'staff') {
-      const f = it.abc ? await fitStaff(it.abc, w, bh, it.size, it.fill) : null;
+      const f = it.abc ? await fitStaff(it.abc, w, bh, it.size, it.fill, T) : null;
       if (f) {
         const { s, z } = f;
         c.drawImage(s.img, x + (w - s.w * z) / 2, cy, s.w * z, s.h * z); end = cy + s.h * z;
-        if (z < .55) warn.push('음표가 많이 작습니다. 미리보기의 손잡이를 끌어 이 곡의 가로나 세로를 늘리세요');
+        if (LYRIC * T * z < 12) warn.push('코드와 가사가 작습니다. 손잡이를 끌어 이 곡의 가로나 세로를 늘리거나, 한 장에 넣을 곡 수나 단 수를 줄여 보세요');
       }
       else empty(self.CONTI_WEB ? '음표가 아직 없습니다. 악보 수정에서 AI로 읽어 채우세요.' : '오선보 데이터가 없습니다. 악보 수정에서 사진을 올려 분석하세요.');
     } else if (it.view === 'chart') {
-      if (it.chart.trim()) { if (!drawChart(c, it.chart, x, cy, w, bh, it.size)) warn.push('가사가 칸을 넘칩니다. 이 곡의 세로나 가로를 늘리세요'); }
+      if (it.chart.trim()) { if (!drawChart(c, it.chart, x, cy, w, bh, it.size * T)) warn.push('가사가 칸을 넘칩니다. 이 곡의 세로나 가로를 늘리세요'); }
       else empty(self.CONTI_WEB ? '코드가 아직 없습니다. 악보 수정에서 AI로 읽거나 직접 입력하세요.' : '코드 악보가 없습니다. 악보를 올리거나 직접 입력하세요.');
     } else {
       const im = it.imgs || [];
@@ -373,9 +388,9 @@ const Paper = (() => {
   const pageHead = (c, L, ct) => {
     const x = L.m, w = L.w - L.m * 2;
     const r = [ct.date && dateText(ct.date), ct.leader && '인도 ' + ct.leader].filter(Boolean).join('   ');
-    const rw = r ? text(c, r, x + w, L.m + 20, 14, { a: 'right', c: SOFT }) : 0;
-    text(c, ct.title || '찬양 콘티', x, L.m + 22, 24, { b: 1, c: WINE, max: w - rw - 20 });
-    c.fillStyle = WINE; c.fillRect(x, L.m + 34, w, 2);
+    const rw = r ? text(c, r, x + w, L.m + 27, 19, { a: 'right', c: SOFT }) : 0;
+    text(c, ct.title || '찬양 콘티', x, L.m + 28, 31, { b: 1, c: WINE, min: 20, max: w - rw - 20 });
+    c.fillStyle = WINE; c.fillRect(x, L.m + 41, w, 2);
   };
   const dateText = s => { const [y, m, d] = s.split('-').map(Number), t = new Date(y, m - 1, d); return y + '년 ' + m + '월 ' + d + '일 (' + '일월화수목금토'[t.getDay()] + ')'; };
   const mk = L => {
@@ -386,17 +401,18 @@ const Paper = (() => {
 
   const drawCover = (c, L, ct, items) => {
     pageHead(c, L, ct);
-    const x = L.m, w = L.w - L.m * 2; let y = L.m + 60;
-    for (const l of (ct.memo || '').split('\n').filter(Boolean).slice(0, 6)) { text(c, l, x, y + 14, 15, { max: w }); y += 24; }
+    const x = L.m, w = L.w - L.m * 2; let y = L.m + 66;
+    for (const l of (ct.memo || '').split('\n').filter(Boolean).slice(0, 6)) { text(c, l, x, y + 17, 20, { max: w }); y += 29; }
     if (ct.memo) y += 10;
-    const rh = Math.min(92, (L.h - y - 70) / Math.max(1, items.length));
+    const rh = Math.min(104, (L.h - y - 70) / Math.max(1, items.length));
+    const z = Math.min(1, rh / 84);
     items.forEach((it, i) => {
-      text(c, i + 1, x, y + 30, 26, { b: 1, c: WINE });
-      text(c, it.song.title || '제목 없음', x + 44, y + 26, 20, { b: 1, max: w - 190 });
-      text(c, [it.form.join(' – '), it.note.split('\n')[0]].filter(Boolean).join('   '), x + 44, y + 50, 14, { c: SOFT, max: w - 150 });
-      text(c, it.song.bpm ? '♩=' + it.song.bpm : '', x + w - 70, y + 26, 14, { c: SOFT, a: 'right' });
-      c.fillStyle = MARK; c.fillRect(x + w - 60, y + 4, 60, 32);
-      text(c, it.key, x + w - 30, y + 28, 20, { b: 1, a: 'center' });
+      text(c, i + 1, x, y + 32 * z, 32 * z, { b: 1, c: WINE });
+      text(c, it.song.title || '제목 없음', x + 48, y + 30 * z, 28 * z, { b: 1, min: 18 * z, max: w - 220 });
+      text(c, [it.form.join(' – '), it.note.split('\n')[0]].filter(Boolean).join('   '), x + 48, y + 60 * z, 20 * z, { c: SOFT, min: 14 * z, max: w - 130 });
+      text(c, it.song.bpm ? '♩=' + it.song.bpm : '', x + w - 82, y + 29 * z, 18 * z, { c: SOFT, a: 'right' });
+      c.fillStyle = MARK; c.fillRect(x + w - 70, y + 2, 70, 38 * z);
+      text(c, it.key, x + w - 35, y + 31 * z, 27 * z, { b: 1, a: 'center' });
       c.fillStyle = LINE; c.fillRect(x, y + rh - 12, w, 1);
       y += rh;
     });
@@ -425,7 +441,7 @@ const Paper = (() => {
   const place = (ct, units) => {
     const P = page(ct), [a, b] = SIZE[P.paper] || SIZE.A3, cols = colsOf(P), per = P.per, ws = widthsOf(P);
     const L = { w: Math.round((P.land ? b : a) * MM), h: Math.round((P.land ? a : b) * MM), m: P.margin * MM, paper: P.paper, land: P.land };
-    const g = P.gap * MM, top = L.m + 48, H = L.h - top - Math.max(L.m, 30), all = L.w - L.m * 2 - g * (cols - 1), sheets = [];
+    const g = P.gap * MM, top = L.m + 54, H = L.h - top - Math.max(L.m, 30), all = L.w - L.m * 2 - g * (cols - 1), sheets = [];
     for (const part of split(units, per)) {
       const boxes = [], C = columns(part, per, cols); let x = L.m;
       for (let q = 0; q < cols; q++) {
@@ -458,7 +474,7 @@ const Paper = (() => {
       }
       pages.push({ cv, label: part.map(u => u.n + '. ' + u.song.title + ' (' + u.key + ')').join(', '), warn, sheet: sheets.indexOf(boxes) });
     }
-    pages.forEach((p, i) => text(p.cv.getContext('2d'), (i + 1) + ' / ' + pages.length, L.w / 2, L.h - 12, 12, { c: SOFT, a: 'center' }));
+    pages.forEach((p, i) => text(p.cv.getContext('2d'), (i + 1) + ' / ' + pages.length, L.w / 2, L.h - 12, 15, { c: SOFT, a: 'center' }));
     return { pages, L, units };
   };
   return { MM, page, colsOf, widthsOf, split, place, imgFit, barsOf, rows, verses, pickVerses, chartVerses, pickLines, pickBars, strips, render, checkBars, engrave, loadImg, dateText };

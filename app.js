@@ -328,7 +328,7 @@ const sizeOf = it => Paper.page(ct()).size / 100 * (it.size || 100) / 100;
 const put = it => ({ tall: (it.tall || 0) / 100, fill: !!it.fill, col: it.col || 0, join: !!it.join, st: it.st || 1, iz: it.pz || Math.min(1, sizeOf(it)) });
 const resolve = async it => {
   const song = S.songs[it.song] || { ...blank(), title: '삭제된 곡' }, s = { ...song, abc: Paper.pickBars(Paper.pickVerses(song.abc, it.verses), it.bars), chart: Paper.pickLines(song.chart, it.verses, it.lines) }, sh = Core.shift(s.key, it.key);
-  return { song: s, key: it.key, form: Core.form(it.form), note: it.note || '', view: it.view, size: sizeOf(it), room: need(s, it.view) * (it.room || 100) / 100, ...put(it), id: it.id, chart: Core.chart(s.chart, sh), abc: s.abc ? Core.abc(s.abc, sh) : '', imgs: it.view === 'image' ? (await Promise.all((s.images || []).map(async id => cut(await getImage(id), it.crop?.find(r => r.id === id))))).filter(Boolean) : [] };
+  return { song: s, key: it.key, form: Core.form(it.form), note: it.note || '', view: it.view, size: sizeOf(it), room: need(s, it.view) * (it.room || 100) / 100, ...put(it), id: it.id, t: Paper.page(ct()).text / 100, chart: Core.chart(s.chart, sh), abc: s.abc ? Core.abc(s.abc, sh) : '', imgs: it.view === 'image' ? (await Promise.all((s.images || []).map(async id => cut(await getImage(id), it.crop?.find(r => r.id === id))))).filter(Boolean) : [] };
 };
 const paint = async () => {
   if (drag) { draw(); return; }
@@ -523,6 +523,7 @@ const drawPaper = () => {
   <div><p class="hint">한 장에 넣을 곡 수</p>${seg('per', p.per, [1, 2, 3, 4, 5, 6].map(n => [n, n]))}</div>
   <div><p class="hint">세로 단 수</p>${seg('cols', p.cols, [[0, '자동'], [1, '1단'], [2, '2단'], [3, '3단']])}</div>
   ${range('p-size', 'data-r="size"', '전체 음표 크기', p.size, 60, 160, 5, '%')}
+  ${range('p-text', 'data-r="text"', '글자 크기 (제목, 송폼, 코드, 가사)', p.text, 70, 150, 5, '%')}
   ${range('p-margin', 'data-r="margin"', '종이 여백', p.margin, 5, 25, 1, 'mm')}
   ${range('p-gap', 'data-r="gap"', '곡 사이 간격', p.gap, 2, 25, 1, 'mm')}
   <label class="check"><input id="f-cover" data-f="cover" type="checkbox"${c.cover ? ' checked' : ''}>첫 장에 순서표 넣기</label>
@@ -567,7 +568,7 @@ $('#paper').addEventListener('click', e => {
   }
   if (d.pre) { const [paper, land, per, , cols = 0] = PRESETS[d.pre]; setPage({ paper, land: !!land, per, cols }); }
   if (d.p) setPage({ [d.p]: d.p === 'paper' ? d.v : d.p === 'land' ? d.v === '1' : +d.v });
-  if (b.id === 'p-reset') { const old = clone(ct()), c = ct(); setPage({ size: 100, margin: 10, gap: 8 }); delete c.page.widths; for (const it of c.items) for (const k of ['size', 'room', 'tall', 'fill', 'st', 'pz']) delete it[k]; touch(); toast('크기와 여백을 되돌렸습니다.', () => { c.page = old.page; c.items = old.items; all(); touch(); }); }
+  if (b.id === 'p-reset') { const old = clone(ct()), c = ct(); setPage({ size: 100, text: 100, margin: 10, gap: 8 }); delete c.page.widths; for (const it of c.items) for (const k of ['size', 'room', 'tall', 'fill', 'st', 'pz']) delete it[k]; touch(); toast('크기와 여백을 되돌렸습니다.', () => { c.page = old.page; c.items = old.items; all(); touch(); }); }
   drawPaper(); (b.id ? $('#' + b.id) : d.pre ? $(`#paper [data-pre="${d.pre}"]`) : $(`#paper [data-p="${d.p}"][data-v="${d.v}"]`))?.focus();
 });
 $('#modes').onclick = e => { const m = e.target.dataset.m; if (!m) return; for (const b of $('#modes').children) b.setAttribute('aria-pressed', b === e.target); $('#songs').hidden = m !== 'songs'; $('#paper').hidden = m !== 'paper'; if (m === 'paper') drawPaper(); };
@@ -1132,7 +1133,7 @@ const contiIn = (c, ids) => {
   const p = c.page && typeof c.page === 'object' ? c.page : null, W = p && Array.isArray(p.widths) && p.widths.length <= 6 && p.widths.every(w => num(w, 1, 1e4)) ? p.widths : undefined;
   return tidy({
     title: str(c.title), date: /^\d{4}-\d\d-\d\d$/.test(c.date) ? c.date : '', leader: str(c.leader), memo: str(c.memo, 2000), cover: !!c.cover, at: Date.now(), picks: c.picks ? picksIn(c.picks) : undefined,
-    page: Paper.page(p ? { page: tidy({ paper: p.paper === 'A4' ? 'A4' : 'A3', land: !!p.land, per: Math.round(num(p.per, 1, 6) ?? 4), cols: Math.round(num(p.cols, 0, 6) ?? 0), size: num(p.size, 50, 200), margin: num(p.margin, 0, 40), gap: num(p.gap, 0, 40), widths: W }) } : { layout: str(c.layout) }),
+    page: Paper.page(p ? { page: tidy({ paper: p.paper === 'A4' ? 'A4' : 'A3', land: !!p.land, per: Math.round(num(p.per, 1, 6) ?? 4), cols: Math.round(num(p.cols, 0, 6) ?? 0), size: num(p.size, 50, 200), text: num(p.text, 50, 200), margin: num(p.margin, 0, 40), gap: num(p.gap, 0, 40), widths: W }) } : { layout: str(c.layout) }),
     items: (Array.isArray(c.items) ? c.items : []).filter(i => i && Object.hasOwn(ids, i.song)).slice(0, 40).map(i => ({ id: uid(), song: ids[i.song], key: Core.key(str(i.key))?.name || S.songs[ids[i.song]].key, form: str(i.form, 400), note: str(i.note, 2000), view: VIEWS.some(([v]) => v === i.view) ? i.view : 'staff', size: num(i.size, 50, 200), room: num(i.room, 10, 400), tall: num(i.tall, 0, 100), fill: i.fill ? true : undefined, col: Math.round(num(i.col, 0, 6) ?? 0) || undefined, join: i.join ? true : undefined, st: num(i.st, .02, 50), pz: num(i.pz, .02, 1), bars: keepIn(i.bars), lines: keepIn(i.lines), crop: cropIn(i.crop, S.songs[ids[i.song]]?.images || []), verses: Array.isArray(i.verses) && i.verses.length ? i.verses.filter(v => Number.isInteger(v) && v > 0 && v < 10).slice(0, 9) : undefined, formAll: typeof i.formAll === 'string' ? str(i.formAll, 400) : undefined }))
   });
 };
