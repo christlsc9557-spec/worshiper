@@ -4,9 +4,10 @@ const Paper = (() => {
   const INK = '#1b1416', SOFT = '#6f6266', WINE = '#6a1733', MARK = '#ffd94a', LINE = '#cfc4c7';
   // 용지 설정. 길이는 mm로 저장하고 96dpi 픽셀로 바꿔 그린다.
   const MM = 96 / 25.4, SIZE = { A4: [210, 297], A3: [297, 420] };
-  const BASE = { paper: 'A3', land: true, per: 4, cols: 0, size: 100, text: 100, margin: 10, gap: 8 };
+  const BASE = { paper: 'A3', land: true, per: 4, cols: 0, size: 100, text: 100, margin: 5, gap: 5, mv: 1 };
   const OLD = { one: { paper: 'A4', land: false, per: 1 }, two: { paper: 'A4', land: false, per: 2 }, wide: { paper: 'A4', land: true, per: 2 }, four: { paper: 'A4', land: false, per: 4 } };
-  const page = ct => ({ ...BASE, ...(ct.page || OLD[ct.layout] || {}) });
+  // mv가 없는 콘티는 여백을 줄이기 전에 만든 것이라, 예전 기본 여백(10, 8)이면 새 기본값으로 읽는다
+  const page = ct => { const p = { ...BASE, ...(ct.page || OLD[ct.layout] || {}) }; if (ct.page && !ct.page.mv) { if (p.margin === 10) p.margin = BASE.margin; if (p.gap === 8) p.gap = BASE.gap; } return p; };
   const colsOf = p => Math.min(p.per, p.cols || (p.land ? (p.per > 4 ? 3 : p.per > 1 ? 2 : 1) : p.per > 3 ? 2 : 1));
   const SCALE = 2, staffCache = new Map();
   const loadImg = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
@@ -214,7 +215,7 @@ const Paper = (() => {
     return out.join('\n');
   };
   const sizeCache = new Map();
-  const least = (abc, t) => { const k = t + '|' + abc; if (!sizeCache.has(k)) { if (sizeCache.size > 3000) sizeCache.clear(); const { out } = engrave(abc, 120, 46, t); sizeCache.set(k, out && { abc, min: out.w * 1.06, h: out.h }); } return sizeCache.get(k); };
+  const least = (abc, t) => { const k = t + '|' + abc; if (!sizeCache.has(k)) { if (sizeCache.size > 3000) sizeCache.clear(); const { out } = engrave(abc, 120, 46, t); sizeCache.set(k, out && { abc, min: out.w * 1.03, h: out.h }); } return sizeCache.get(k); };
   // 칸의 가로와 세로에 맞춰 줄 수와 글자 배율을 함께 고른다. 코드와 가사가 종이에 가장 크게 찍히는 조합을 쓴다.
   // z는 악보 전체의 배율, g는 음표에 견준 글자 배율이라 종이의 글자 크기는 z * g에 비례한다.
   const GROW = [1, 1.15, 1.3, 1.5, 1.7, 1.9], THIN = .42; // 오선이 THIN보다 작아지면 음표를 읽기 어려워 점수를 깎는다
@@ -399,12 +400,12 @@ const Paper = (() => {
     return { warn, top, end: Math.min(end, y + h) };
   };
 
-  const pageHead = (c, L, ct) => {
+  const pageHead = (c, L, ct, no) => {
     const x = L.m, w = L.w - L.m * 2;
-    const r = [ct.date && dateText(ct.date), ct.leader && '인도 ' + ct.leader].filter(Boolean).join('   ');
-    const rw = r ? text(c, r, x + w, L.m + 27, 19, { a: 'right', c: SOFT }) : 0;
-    text(c, ct.title || '찬양 콘티', x, L.m + 28, 31, { b: 1, c: WINE, min: 20, max: w - rw - 20 });
-    c.fillStyle = WINE; c.fillRect(x, L.m + 41, w, 2);
+    const r = [ct.date && dateText(ct.date), ct.leader && '인도 ' + ct.leader, no].filter(Boolean).join('   ');
+    const rw = r ? text(c, r, x + w, L.m + 23, 18, { a: 'right', c: SOFT }) : 0;
+    text(c, ct.title || '찬양 콘티', x, L.m + 24, 29, { b: 1, c: WINE, min: 20, max: w - rw - 20 });
+    c.fillStyle = WINE; c.fillRect(x, L.m + 33, w, 2);
   };
   const dateText = s => { const [y, m, d] = s.split('-').map(Number), t = new Date(y, m - 1, d); return y + '년 ' + m + '월 ' + d + '일 (' + '일월화수목금토'[t.getDay()] + ')'; };
   const mk = L => {
@@ -413,9 +414,9 @@ const Paper = (() => {
     return [cv, c];
   };
 
-  const drawCover = (c, L, ct, items) => {
-    pageHead(c, L, ct);
-    const x = L.m, w = L.w - L.m * 2; let y = L.m + 66;
+  const drawCover = (c, L, ct, items, no) => {
+    pageHead(c, L, ct, no);
+    const x = L.m, w = L.w - L.m * 2; let y = L.m + 56;
     for (const l of (ct.memo || '').split('\n').filter(Boolean).slice(0, 6)) { text(c, l, x, y + 17, 20, { max: w }); y += 29; }
     if (ct.memo) y += 10;
     const rh = Math.min(104, (L.h - y - 70) / Math.max(1, items.length));
@@ -455,7 +456,7 @@ const Paper = (() => {
   const place = (ct, units) => {
     const P = page(ct), [a, b] = SIZE[P.paper] || SIZE.A3, cols = colsOf(P), per = P.per, ws = widthsOf(P);
     const L = { w: Math.round((P.land ? b : a) * MM), h: Math.round((P.land ? a : b) * MM), m: P.margin * MM, paper: P.paper, land: P.land };
-    const g = P.gap * MM, top = L.m + 54, H = L.h - top - Math.max(L.m, 30), all = L.w - L.m * 2 - g * (cols - 1), sheets = [];
+    const g = P.gap * MM, top = L.m + 42, H = L.h - top - L.m, all = L.w - L.m * 2 - g * (cols - 1), sheets = [];
     for (const part of split(units, per)) {
       const boxes = [], C = columns(part, per, cols); let x = L.m;
       for (let q = 0; q < cols; q++) {
@@ -478,18 +479,18 @@ const Paper = (() => {
     });
     for (const u of units) if (u.view === 'image' && u.imgs?.length) Object.assign(u, shape(u.imgs));
     const { L, sheets } = place(ct, units);
-    if (ct.cover && items.length) { const [cv, c] = mk(L); drawCover(c, L, ct, items); pages.push({ cv, label: '순서표', warn: [] }); }
+    const cover = !!(ct.cover && items.length), total = sheets.length + cover, no = () => total > 1 ? (pages.length + 1) + ' / ' + total : '';
+    if (cover) { const [cv, c] = mk(L); drawCover(c, L, ct, items, no()); pages.push({ cv, label: '순서표', warn: [] }); }
     for (const boxes of sheets) {
       const [cv, c] = mk(L), part = boxes.map(b => b.u), warn = [];
-      pageHead(c, L, ct);
+      pageHead(c, L, ct, no());
       for (const b of boxes) {
         const r = await drawSong(c, b.u, b.u.n, b.x, b.y, b.w, b.h);
         b.u.end = (r.end - b.y) / b.h; b.u.top = r.top; for (const m of r.warn) warn.push(b.u.song.title + ': ' + m);
       }
       pages.push({ cv, label: part.map(u => u.n + '. ' + u.song.title + ' (' + u.key + ')').join(', '), warn, sheet: sheets.indexOf(boxes) });
     }
-    pages.forEach((p, i) => text(p.cv.getContext('2d'), (i + 1) + ' / ' + pages.length, L.w / 2, L.h - 12, 15, { c: SOFT, a: 'center' }));
     return { pages, L, units };
   };
-  return { MM, page, colsOf, widthsOf, split, place, imgFit, barsOf, rows, verses, pickVerses, chartVerses, pickLines, pickBars, strips, render, checkBars, engrave, loadImg, dateText };
+  return { MM, page, colsOf, widthsOf, split, columns, place, imgFit, barsOf, rows, verses, pickVerses, chartVerses, pickLines, pickBars, strips, render, checkBars, engrave, loadImg, dateText };
 })();

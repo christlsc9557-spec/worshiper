@@ -52,7 +52,7 @@ const follow = () => {
       hit = true;
     }
     if (!hit) return;
-    Core.upgrade(S);
+    Core.upgrade(S); settleAll();
     if (!ct()) { S.cur = Object.keys(S.contis)[0]; if (!S.cur) { S.cur = uid(); S.contis[S.cur] = newConti([]); } }
     const a = document.activeElement, f = a?.id, p = a && 'selectionStart' in a && a.type !== 'checkbox' ? a.selectionStart : null;
     all(); state('다른 기기의 변경을 반영함');
@@ -290,6 +290,17 @@ const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0
 const sunday = () => { const d = new Date(); d.setDate(d.getDate() + (7 - d.getDay()) % 7); return iso(d); };
 const newConti = items => ({ title: '주일 예배 찬양', date: sunday(), leader: '', memo: '', page: Paper.page({}), cover: false, items, at: Date.now() });
 const item = (id, key) => { const s = S.songs[id]; return { id: uid(), song: id, key: key || s.key, form: s.form || '', note: '', view: s.abc ? 'staff' : s.chart ? 'chart' : s.images?.length ? 'image' : 'chart' }; };
+// 여백을 줄이기 전에 만든 콘티를 한 번 옮긴다. 줄여 둔 세로 때문에 단 아래가 비어 있으면 그 단을 채운다.
+const settle = c => {
+  if (!c?.page || c.page.mv || !Array.isArray(c.items)) return false;
+  c.page = { ...Paper.page(c), mv: 1 };
+  for (const part of Paper.split(c.items, c.page.per)) for (const col of Paper.columns(part, c.page.per, Paper.colsOf(c.page))) {
+    const sum = col.reduce((t, i) => t + (i.tall || 0), 0);
+    if (col.length && sum < 99 && col.every(i => i.tall && i.view !== 'image')) for (const i of col) i.tall = r1(i.tall / sum);
+  }
+  return true;
+};
+const settleAll = () => Object.keys(S.contis).filter(id => settle(S.contis[id])).map(id => ['contis', id]);
 const touch = () => { ct().at = Date.now(); save('contis', S.cur); draw(); };
 
 let drawT, drawN = 0;
@@ -524,7 +535,8 @@ const drawPaper = () => {
   <div><p class="hint">세로 단 수</p>${seg('cols', p.cols, [[0, '자동'], [1, '1단'], [2, '2단'], [3, '3단']])}</div>
   ${range('p-size', 'data-r="size"', '전체 음표 크기', p.size, 60, 160, 5, '%')}
   ${range('p-type', 'data-r="text"', '글자 크기 (제목, 송폼, 코드, 가사)', p.text, 70, 150, 5, '%')}
-  ${range('p-margin', 'data-r="margin"', '종이 여백', p.margin, 5, 25, 1, 'mm')}
+  ${range('p-margin', 'data-r="margin"', '종이 여백', p.margin, 3, 25, 1, 'mm')}
+  <p class="hint">인쇄 창에서 배율을 '실제 크기'나 100%로 고르세요. '용지에 맞춤'으로 인쇄하면 여백이 더 생깁니다. 가장자리가 잘리면 여백을 조금 늘리세요.</p>
   ${range('p-gap', 'data-r="gap"', '곡 사이 간격', p.gap, 2, 25, 1, 'mm')}
   <label class="check"><input id="f-cover" data-f="cover" type="checkbox"${c.cover ? ' checked' : ''}>첫 장에 순서표 넣기</label>
   ${ws.length > 1 ? '<h2>단마다 가로 크기</h2>' + ws.map((w, q) => range('w-' + q, `data-w="${q}"`, (q + 1) + '단 가로', Math.round(w * 100), 15, 100 - 15 * (ws.length - 1), 1, '%')).join('') : ''}
@@ -568,7 +580,7 @@ $('#paper').addEventListener('click', e => {
   }
   if (d.pre) { const [paper, land, per, , cols = 0] = PRESETS[d.pre]; setPage({ paper, land: !!land, per, cols }); }
   if (d.p) setPage({ [d.p]: d.p === 'paper' ? d.v : d.p === 'land' ? d.v === '1' : +d.v });
-  if (b.id === 'p-reset') { const old = clone(ct()), c = ct(); setPage({ size: 100, text: 100, margin: 10, gap: 8 }); delete c.page.widths; for (const it of c.items) for (const k of ['size', 'room', 'tall', 'fill', 'st', 'pz']) delete it[k]; touch(); toast('크기와 여백을 되돌렸습니다.', () => { c.page = old.page; c.items = old.items; all(); touch(); }); }
+  if (b.id === 'p-reset') { const old = clone(ct()), c = ct(); setPage({ size: 100, text: 100, margin: 5, gap: 5 }); delete c.page.widths; for (const it of c.items) for (const k of ['size', 'room', 'tall', 'fill', 'st', 'pz']) delete it[k]; touch(); toast('크기와 여백을 되돌렸습니다.', () => { c.page = old.page; c.items = old.items; all(); touch(); }); }
   drawPaper(); (b.id ? $('#' + b.id) : d.pre ? $(`#paper [data-pre="${d.pre}"]`) : $(`#paper [data-p="${d.p}"][data-v="${d.v}"]`))?.focus();
 });
 $('#modes').onclick = e => { const m = e.target.dataset.m; if (!m) return; for (const b of $('#modes').children) b.setAttribute('aria-pressed', b === e.target); $('#songs').hidden = m !== 'songs'; $('#paper').hidden = m !== 'paper'; if (m === 'paper') drawPaper(); };
@@ -1133,7 +1145,7 @@ const contiIn = (c, ids) => {
   const p = c.page && typeof c.page === 'object' ? c.page : null, W = p && Array.isArray(p.widths) && p.widths.length <= 6 && p.widths.every(w => num(w, 1, 1e4)) ? p.widths : undefined;
   return tidy({
     title: str(c.title), date: /^\d{4}-\d\d-\d\d$/.test(c.date) ? c.date : '', leader: str(c.leader), memo: str(c.memo, 2000), cover: !!c.cover, at: Date.now(), picks: c.picks ? picksIn(c.picks) : undefined,
-    page: Paper.page(p ? { page: tidy({ paper: p.paper === 'A4' ? 'A4' : 'A3', land: !!p.land, per: Math.round(num(p.per, 1, 6) ?? 4), cols: Math.round(num(p.cols, 0, 6) ?? 0), size: num(p.size, 50, 200), text: num(p.text, 50, 200), margin: num(p.margin, 0, 40), gap: num(p.gap, 0, 40), widths: W }) } : { layout: str(c.layout) }),
+    page: Paper.page(p ? { page: tidy({ paper: p.paper === 'A4' ? 'A4' : 'A3', land: !!p.land, per: Math.round(num(p.per, 1, 6) ?? 4), cols: Math.round(num(p.cols, 0, 6) ?? 0), size: num(p.size, 50, 200), text: num(p.text, 50, 200), mv: p.mv ? 1 : undefined, margin: num(p.margin, 0, 40), gap: num(p.gap, 0, 40), widths: W }) } : { layout: str(c.layout) }),
     items: (Array.isArray(c.items) ? c.items : []).filter(i => i && Object.hasOwn(ids, i.song)).slice(0, 40).map(i => ({ id: uid(), song: ids[i.song], key: Core.key(str(i.key))?.name || S.songs[ids[i.song]].key, form: str(i.form, 400), note: str(i.note, 2000), view: VIEWS.some(([v]) => v === i.view) ? i.view : 'staff', size: num(i.size, 50, 200), room: num(i.room, 10, 400), tall: num(i.tall, 0, 100), fill: i.fill ? true : undefined, col: Math.round(num(i.col, 0, 6) ?? 0) || undefined, join: i.join ? true : undefined, st: num(i.st, .02, 50), pz: num(i.pz, .02, 1), bars: keepIn(i.bars), lines: keepIn(i.lines), crop: cropIn(i.crop, S.songs[ids[i.song]]?.images || []), verses: Array.isArray(i.verses) && i.verses.length ? i.verses.filter(v => Number.isInteger(v) && v > 0 && v < 10).slice(0, 9) : undefined, formAll: typeof i.formAll === 'string' ? str(i.formAll, 400) : undefined }))
   });
 };
@@ -1156,7 +1168,7 @@ const unpack = async text => {
   const C = d.contis && typeof d.contis === 'object' ? Object.values(d.contis).slice(0, 1000) : [];
   for (const raw of C) {
     if (!raw || typeof raw !== 'object') continue;
-    const c = contiIn(raw, ids), sig = sameConti(c), old = Object.keys(S.contis).find(k => sameConti(contiIn(S.contis[k], Object.fromEntries(Object.keys(S.songs).map(x => [x, x])))) === sig);
+    const c = contiIn(raw, ids); settle(c); const sig = sameConti(c), old = Object.keys(S.contis).find(k => sameConti(contiIn(S.contis[k], Object.fromEntries(Object.keys(S.songs).map(x => [x, x])))) === sig);
     if (old) { cur ||= old; continue; }
     const nid = uid(); S.contis[nid] = c; n.contis++; save('contis', nid); cur = nid;
   }
@@ -1261,7 +1273,7 @@ const start = async d => {
   let ok = true;
   let got = null;
   let fresh = [];
-  try { got = await load(); fresh = Core.upgrade(S); } catch (e) { console.warn('load', e); ok = false; }
+  try { got = await load(); fresh = Core.upgrade(S); fresh.push(...settleAll()); } catch (e) { console.warn('load', e); ok = false; }
   const real = Object.keys(S.contis).filter(id => id !== first);
   if (real.length && !got?.contis[first]) delete S.contis[first];
   if (real.length) S.cur = real.sort((a, b) => S.contis[b].at - S.contis[a].at)[0];
