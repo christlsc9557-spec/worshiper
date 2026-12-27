@@ -214,23 +214,26 @@ const Paper = (() => {
     return out.join('\n');
   };
   const sizeCache = new Map();
-  const least = (abc, t) => { const k = t + '|' + abc; if (!sizeCache.has(k)) { if (sizeCache.size > 400) sizeCache.clear(); const { out } = engrave(abc, 120, 46, t); sizeCache.set(k, out && { abc, min: out.w * 1.06, h: out.h }); } return sizeCache.get(k); };
-  // 칸의 가로와 세로에 맞춰 한 줄에 넣을 마디 수를 정한다. 음표가 가장 잘 보이는 줄 수를 고른다.
+  const least = (abc, t) => { const k = t + '|' + abc; if (!sizeCache.has(k)) { if (sizeCache.size > 3000) sizeCache.clear(); const { out } = engrave(abc, 120, 46, t); sizeCache.set(k, out && { abc, min: out.w * 1.06, h: out.h }); } return sizeCache.get(k); };
+  // 칸의 가로와 세로에 맞춰 줄 수와 글자 배율을 함께 고른다. 코드와 가사가 종이에 가장 크게 찍히는 조합을 쓴다.
+  // z는 악보 전체의 배율, g는 음표에 견준 글자 배율이라 종이의 글자 크기는 z * g에 비례한다.
+  const GROW = [1, 1.15, 1.3, 1.5, 1.7, 1.9], THIN = .42; // 오선이 THIN보다 작아지면 음표를 읽기 어려워 점수를 깎는다
   const fitStaff = async (abc, w, bh, size, fill, t = 1) => {
     const src = clean(abc), T = barsOf(abc), first = least(src, t); if (!first) return null;
-    const want = fill ? 2 * Math.max(1, size) : 1.15 * size, zOf = c => Math.min(w / c.min, bh / c.h, want);
-    let pick = first, n = T ? T.lines : 1, top = zOf(first) * 1.03;
-    // 자동일 때는 원본의 줄 나눔이 읽을 만하면 그대로 둔다
-    if (T && zOf(first) < (fill ? want : 1.05 * size)) for (let r = Math.max(1, Math.ceil(T.lines / 3)); r <= T.bars.length; r++) {
-      const c = least(rows(T, r), t); if (!c) continue;
-      if (zOf(c) > top + .005) { top = zOf(c); pick = c; n = r; }
-      if (bh / c.h < top) break;
+    const want = fill ? 2 * Math.max(1, size) : 1.15 * size, cap = (fill ? 1.7 : 1.35) * Math.max(fill ? 1 : 0, size) * t;
+    const lim = g => Math.min(want, cap / g), zOf = (c, g) => Math.min(w / c.min, bh / c.h, lim(g)), score = (z, g) => z * g * Math.min(1, z / THIN);
+    let pick = first, n = T ? T.lines : 1, G = t, top = score(zOf(first, t), t) * 1.02;
+    const lines = T ? Array.from({ length: T.bars.length }, (_, i) => i + 1).filter(r => r >= T.lines / 3) : [];
+    for (const m of GROW) {
+      const g = t * m, try1 = (c, r) => { const v = c ? score(zOf(c, g), g) : 0; if (v > top + .004) { top = v; pick = c; n = r; G = g; } };
+      try1(least(src, g), T ? T.lines : 1);
+      for (const r of lines) { const c = least(rows(T, r), g); if (!c) continue; try1(c, r); if (score(Math.min(bh / c.h, lim(g)), g) < top) break; }
     }
-    let z = zOf(pick) * (fill ? Math.min(1, size) : 1), s = await staff(pick.abc, Math.round(w / z), 46, t); if (!s) return null;
+    let z = zOf(pick, G) * (fill ? Math.min(1, size) : 1), s = await staff(pick.abc, Math.round(w / z), 46, G); if (!s) return null;
     z = Math.min(w / s.w, bh / s.h);
-    const add = n > 1 ? Math.min(fill ? 110 : 16, Math.floor((bh / z - s.h) / (n - 1)) - 1) : 0;
-    if (add > 3) { const s2 = await staff(pick.abc, Math.round(w / z), 46 + add, t); if (s2 && s2.h * z <= bh + 1) s = s2; }
-    return { s, z: Math.min(w / s.w, bh / s.h) };
+    const add = n > 1 ? Math.min(fill ? 110 : 24, Math.floor((bh / z - s.h) / (n - 1)) - 1) : 0;
+    if (add > 3) { const s2 = await staff(pick.abc, Math.round(w / z), 46 + add, G); if (s2 && s2.h * z <= bh + 1) s = s2; }
+    z = Math.min(w / s.w, bh / s.h); return { s, z, text: LYRIC * G * z };
   };
 
   // 박자에 맞지 않는 마디 번호를 찾는다. 첫 마디와 끝 마디(못갖춘마디)는 뺀다.
@@ -323,7 +326,10 @@ const Paper = (() => {
     return !f.over;
   };
 
+  // 조금 넘치는 송폼은 글자를 줄여 한 줄에 넣는다 (75%까지)
+  const formScale = (c, tokens, w, k) => { font(c, 20 * k, 1); const all = tokens.reduce((t, f) => t + c.measureText(f).width + 16 * k, -4 * k); return all > w && all * .75 <= w ? w / all * .995 : 1; };
   const formRow = (c, tokens, x, y, w, k) => {
+    k *= formScale(c, tokens, w, k);
     let cx = x, cy = y; const h = 30 * k;
     for (const t of tokens) {
       font(c, 20 * k, 1); const tw = c.measureText(t).width + 12 * k;
@@ -353,11 +359,15 @@ const Paper = (() => {
     // 작곡과 빠르기는 제목이나 송폼 옆의 빈자리에 적고, 자리가 없을 때만 한 줄을 쓴다
     let side = '', artist = it.song.artist || '', beat = [it.song.bpm && '♩=' + it.song.bpm, it.song.meter].filter(Boolean).join('  ');
     font(c, 15 * k); const aw = c.measureText(artist).width, bw = c.measureText(beat).width;
-    if (artist && tw + aw + 14 * k <= room) { text(c, artist, x + 44 * k + tw + 12 * k, y + 25 * k, 15 * k, { c: SOFT }); artist = ''; }
+    let used = tw; if (artist && used + aw + 14 * k <= room) { text(c, artist, x + 44 * k + used + 12 * k, y + 25 * k, 15 * k, { c: SOFT }); used += aw + 12 * k; artist = ''; }
     font(c, 20 * k, 1); const fw = it.form.reduce((t, f) => t + c.measureText(f).width + 16 * k, 0);
     if (beat && it.form.length && fw + bw + 6 * k <= w) { side = beat; beat = ''; }
-    const meta = [artist, beat].filter(Boolean).join('   ');
-    if (meta) { text(c, meta, x, cy + 14 * k, 16 * k, { c: SOFT, max: w }); cy += 24 * k; }
+    else if (beat && used + bw + 14 * k <= room) { text(c, beat, x + 44 * k + used + 12 * k, y + 25 * k, 15 * k, { c: SOFT }); beat = ''; }
+    const meta = [artist, beat].filter(Boolean).join('   '), memo = (it.note || '').split('\n')[0];
+    // 송폼이 없으면 곡 메모 옆에 붙인다
+    font(c, 18 * k, 1); const nw = c.measureText(memo).width; font(c, 15 * k);
+    if (meta && memo && !it.form.length && nw + c.measureText(meta).width + 14 * k <= w) text(c, meta, x + w, cy + 17 * k, 15 * k, { a: 'right', c: SOFT });
+    else if (meta) { text(c, meta, x, cy + 14 * k, 16 * k, { c: SOFT, max: w }); cy += 24 * k; }
     if (side) text(c, side, x + w, cy + 21 * k, 15 * k, { a: 'right', c: SOFT });
     if (it.form.length) cy += formRow(c, it.form, x, cy, w, k) + 6 * k;
     if (it.note) {
@@ -371,7 +381,7 @@ const Paper = (() => {
       if (f) {
         const { s, z } = f;
         c.drawImage(s.img, x + (w - s.w * z) / 2, cy, s.w * z, s.h * z); end = cy + s.h * z;
-        if (LYRIC * T * z < 12) warn.push('코드와 가사가 작습니다. 손잡이를 끌어 이 곡의 가로나 세로를 늘리거나, 한 장에 넣을 곡 수나 단 수를 줄여 보세요');
+        if (f.text < 12) warn.push('코드와 가사가 작습니다. 손잡이를 끌어 이 곡의 가로나 세로를 늘리거나, 한 장에 넣을 곡 수나 단 수를 줄여 보세요');
       }
       else empty(self.CONTI_WEB ? '음표가 아직 없습니다. 악보 수정에서 AI로 읽어 채우세요.' : '오선보 데이터가 없습니다. 악보 수정에서 사진을 올려 분석하세요.');
     } else if (it.view === 'chart') {

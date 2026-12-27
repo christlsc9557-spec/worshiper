@@ -523,7 +523,7 @@ const drawPaper = () => {
   <div><p class="hint">한 장에 넣을 곡 수</p>${seg('per', p.per, [1, 2, 3, 4, 5, 6].map(n => [n, n]))}</div>
   <div><p class="hint">세로 단 수</p>${seg('cols', p.cols, [[0, '자동'], [1, '1단'], [2, '2단'], [3, '3단']])}</div>
   ${range('p-size', 'data-r="size"', '전체 음표 크기', p.size, 60, 160, 5, '%')}
-  ${range('p-text', 'data-r="text"', '글자 크기 (제목, 송폼, 코드, 가사)', p.text, 70, 150, 5, '%')}
+  ${range('p-type', 'data-r="text"', '글자 크기 (제목, 송폼, 코드, 가사)', p.text, 70, 150, 5, '%')}
   ${range('p-margin', 'data-r="margin"', '종이 여백', p.margin, 5, 25, 1, 'mm')}
   ${range('p-gap', 'data-r="gap"', '곡 사이 간격', p.gap, 2, 25, 1, 'mm')}
   <label class="check"><input id="f-cover" data-f="cover" type="checkbox"${c.cover ? ' checked' : ''}>첫 장에 순서표 넣기</label>
