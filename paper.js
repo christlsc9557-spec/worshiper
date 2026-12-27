@@ -14,6 +14,9 @@ const Paper = (() => {
   const clean = abc => abc.split('\n').filter(l => !/^([TCQSRNZOABH]):/.test(l) && !/^%%/.test(l) && l.trim()).join('\n');
   // 어른들이 보기 쉽게 코드와 가사를 음표보다 크게 적는다. t는 글자 크기 배율이다.
   const CHORD = 23, LYRIC = 21;
+  // 영어 낱말 뒤에 띄어 쓸 자리를 남겨, 음표가 촘촘해도 낱말끼리 붙지 않게 한다.
+  // 빈칸은 abcjs가 지우므로 폭이 같은 글자(ı)로 자리를 잡고, 그린 뒤에 빈칸으로 바꾼다
+  const airy = abc => abc.split('\n').map(l => /^w:/.test(l) ? 'w:' + l.slice(2).replace(/([A-Za-z'’][,.!?;:"”)]*)(?=\s|$)/g, '$1\u0131') : l).join('\n');
   const engrave = (abc, width, sep = 46, t = 1) => {
     const px = n => Math.round(n * t);
     const box = document.createElement('div');
@@ -21,7 +24,7 @@ const Paper = (() => {
     document.body.append(box);
     let tune = null;
     try {
-      tune = ABCJS.renderAbc(box, clean(abc), {
+      tune = ABCJS.renderAbc(box, airy(clean(abc)), {
         staffwidth: width, paddingleft: 4, paddingright: 4, paddingtop: 6, paddingbottom: 6,
         format: { stretchlast: true, staffsep: sep, gchordfont: `Arial ${px(CHORD)} bold`, vocalfont: `Arial ${px(LYRIC)} bold`, partsfont: `Arial ${px(18)} bold` }
       })[0];
@@ -29,6 +32,7 @@ const Paper = (() => {
     const svg = box.querySelector('svg');
     let out = null;
     if (svg) {
+      const W = document.createTreeWalker(svg, NodeFilter.SHOW_TEXT); while (W.nextNode()) if (W.currentNode.data.includes('\u0131')) W.currentNode.data = W.currentNode.data.replace(/\u0131/g, '\u00a0');
       const r = svg.getBoundingClientRect();
       const w = parseFloat(svg.getAttribute('width')) || r.width; let h = parseFloat(svg.getAttribute('height')) || r.height;
       // 위아래의 빈 곳을 잘라 그만큼 악보를 크게 그린다
