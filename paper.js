@@ -16,8 +16,9 @@ const Paper = (() => {
   const clean = abc => {
     let body = false, part = '';
     return abc.split('\n').filter(l => !/^([TCQSRNZOABH]):/.test(l) && !/^%%/.test(l) && l.trim()).flatMap(l => {
-      if (/^P:/.test(l)) { if (body) part = '[P:' + l.slice(2).trim() + ']'; return []; }
+      if (/^P:/.test(l)) { if (body) part = '[P:' + Core.short(l.slice(2).trim()) + ']'; return []; }
       if (/^K:/.test(l)) body = true;
+      l = l.replace(/\[P:([^\]]*)\]/g, (_, p) => '[P:' + Core.short(p.trim()) + ']');
       if (part && !/^([A-Za-z]:|%)/.test(l)) { l = part + l; part = ''; }
       return [l];
     }).join('\n');
@@ -30,7 +31,7 @@ const Paper = (() => {
   // 구간 표시는 그 구간 첫 가사의 왼쪽에 그린다. 가사가 없는 구간(전주 등)만 음자리표 위에 그린다.
   // spots: 보표 줄마다 [이름, 첫 가사가 붙은 음표의 차례, 몇째 절 줄], at: 음자리표 위에 그릴 이름
   const HEADP = /^(\s*(?:\|?[|:]+\s*)?(?:\[\d[\d,.-]*\s*)?(?:\[[KLM]:[^\]]*\]\s*)*)\[P:([^\]]*)\]/, isNote = s => /^(\[[^\]:]*\]|[\^_=]*[A-Ga-g])/.test(s);
-  const TAG = { h: 35, f: 30, small: 21, pad: 7, gap: 5 }, tagWide = name => (name.length > 2 ? name.length * TAG.small * .56 : name.length * TAG.f * .72) + TAG.pad * 2;
+  const TAG = { h: 35, f: 30, small: 21, pad: 7, gap: 5 }, tagWide = name => (name.length > 2 ? name.length * TAG.small * .56 : [...name].reduce((t, c) => t + (c > '\u1100' ? .95 : .72), 0) * TAG.f) + TAG.pad * 2;
   const liftParts = abc => {
     const at = {}, spots = []; if (!abc.includes('[P:') || /\\\s*$/m.test(abc)) return { abc, at, spots };
     const L = abc.split('\n'); let n = -1;
@@ -217,9 +218,9 @@ const Paper = (() => {
       for (const n of [10, 7, 5, 4]) { if (s.length < Math.min(n, 4) || hit) continue; const key = s.slice(0, n); for (const v of V) { let p = v.s.indexOf(key, v.pos); if (p < 0) p = v.s.indexOf(key); if (p >= 0) { hit = [v, p]; break; } } }
       if (!hit) continue;
       const [v, p] = hit, [i, n] = v.from[p], key = sungAt(T.bars[i])[0] === n ? String(i) : i + '.' + n; v.pos = p + 1;
-      if (!done.has(key)) { done.add(key); at[key] = t.slice(0, 8); }
+      if (!done.has(key)) { done.add(key); at[key] = Core.short(t).slice(0, 8); }
     }
-    const first = Math.min(...Object.keys(at).map(parseFloat)); if (/^intro/i.test(secs[0]?.t) && !secs[0].s && first >= 2 && first < 1e9) at[0] = 'Intro';
+    const first = Math.min(...Object.keys(at).map(parseFloat)); if (/^전(?![가-힣])/.test(Core.short(secs[0]?.t || '')) && !secs[0].s && first >= 2 && first < 1e9) at[0] = '전';
     return at;
   };
   // 자르기 화면용. 보표를 한 단씩 그리고 마디마다 가로 자리를 0~1로 알려 준다.
@@ -384,7 +385,7 @@ const Paper = (() => {
   const chartFit = (c, body, w, h, size = 1) => {
     const lines = body.replace(/\r/g, '').split('\n');
     const measure = s => lines.map(l => {
-      if (/^#/.test(l)) return { head: l.replace(/^#+\s*/, ''), h: s * 2 };
+      if (/^#/.test(l)) return { head: Core.short(l.replace(/^#+\s*/, '')), h: s * 2 };
       if (!l.trim()) return { h: s * .7 };
       const g = segs(l), ch = g.some(x => x.chord), ly = g.some(x => x.t.trim());
       let x = 0;

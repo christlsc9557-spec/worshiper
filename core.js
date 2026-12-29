@@ -132,7 +132,10 @@ const Core = (() => {
     const a = key(k), list = keysFor(k), p = mod(pc(note(a.root)) + n, 12);
     return list.find(x => pc(note(key(x).root)) === p);
   };
-  const form = s => (Array.isArray(s) ? s.join(' ') : s || '').split(/[\s,\-–—>→|]+/).filter(Boolean);
+  // 전주, 간주, 후주는 전, 간, 후로 적는다. Intro(8)처럼 뒤에 붙은 것은 그대로 둔다.
+  const SHORT = { intro: '전', 전주: '전', inter: '간', interlude: '간', 간주: '간', outro: '후', 후주: '후' };
+  const short = t => String(t).replace(/^(intro|interlude|inter|outro|전주|간주|후주)(?![a-z가-힣])/i, x => SHORT[x.toLowerCase()]);
+  const form = s => (Array.isArray(s) ? s.join(' ') : s || '').split(/[\s,\-–—>→|]+/).filter(Boolean).map(short);
 
   // 구간 이름은 Intro, A~F, Inter, Outro. 예전 표기(I V1 PC C B Int O)로 저장된 곡은 A부터 차례로 바꾼다.
   const END = '(?=$|[×x*(.])', OLD = new RegExp('^(V\\d*|PC\\d*|I|Int|O)' + END, 'i'), NEW = new RegExp('^[ADEF]\\d*' + END, 'i');
@@ -187,5 +190,5 @@ const Core = (() => {
     }
     return out.join(' ');
   };
-  return { letters, upgrade, cutForm, key, keysFor, shift, chord, chart, abc, abcKey, range, capo, semis, form, MAJ, MIN, isChord };
+  return { short, letters, upgrade, cutForm, key, keysFor, shift, chord, chart, abc, abcKey, range, capo, semis, form, MAJ, MIN, isChord };
 })();

@@ -4,7 +4,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const clone = o => JSON.parse(JSON.stringify(o));
 // 로그인 없이 쓰는 공개 웹 버전인지. 공개 버전의 index.html이 CONTI_WEB을 켠다.
 const WEB = !!self.CONTI_WEB;
-const PAL = [['Intro', '전주'], ...[...'ABCDEF'].map(x => [x, x + ' 파트']), ['bis', '반복(bis)'], ['Inter', '간주'], ['Outro', '후주']];
+const PAL = [['전', '전주'], ...[...'ABCDEF'].map(x => [x, x + ' 파트']), ['bis', '반복(bis)'], ['간', '간주'], ['후', '후주']];
 const VIEWS = [['staff', '오선보'], ['chart', '코드+가사'], ['image', '원본']];
 const PRESETS = [['A3', 1, 4, 'A3 가로 4곡'], ['A3', 1, 4, 'A3 3단 4곡', 3], ['A3', 1, 3, 'A3 가로 3곡'], ['A3', 0, 3, 'A3 세로 3곡'], ['A3', 1, 6, 'A3 3단 6곡', 3], ['A3', 1, 2, 'A3 가로 2곡'], ['A4', 1, 2, 'A4 가로 2곡'], ['A4', 0, 1, 'A4 세로 1곡']];
 const S = { songs: clone(SAMPLES), contis: {}, cur: null, open: null, ready: false };
@@ -340,7 +340,7 @@ const sizeOf = it => Paper.page(ct()).size / 100 * (it.size || 100) / 100;
 const put = it => ({ tall: (it.tall || 0) / 100, fill: !!it.fill, col: it.col || 0, join: !!it.join, st: it.st || 1, iz: it.pz || Math.min(1, sizeOf(it)) });
 const resolve = async it => {
   const song = S.songs[it.song] || { ...blank(), title: '삭제된 곡' }, s = { ...song, abc: Paper.pickBars(Paper.pickVerses(song.abc, it.verses), it.bars), chart: Paper.pickLines(song.chart, it.verses, it.lines) }, sh = Core.shift(s.key, it.key);
-  const pics = it.view === 'image' ? (await Promise.all((s.images || []).map(async id => { const r = it.crop?.find(r => r.id === id), g = cut(await getImage(id), r), c = r || { x: 0, y: 0, w: 1, h: 1 }; return g && { g, tags: (s.marks || []).filter(m => m.id === id).map(m => ({ t: m.t, x: (m.x - c.x) / c.w, y: (m.y - c.y) / c.h })).filter(m => m.x >= 0 && m.x <= 1 && m.y >= 0 && m.y <= 1) }; }))).filter(Boolean) : [];
+  const pics = it.view === 'image' ? (await Promise.all((s.images || []).map(async id => { const r = it.crop?.find(r => r.id === id), g = cut(await getImage(id), r), c = r || { x: 0, y: 0, w: 1, h: 1 }; return g && { g, tags: (s.marks || []).filter(m => m.id === id).map(m => ({ t: Core.short(m.t), x: (m.x - c.x) / c.w, y: (m.y - c.y) / c.h })).filter(m => m.x >= 0 && m.x <= 1 && m.y >= 0 && m.y <= 1) }; }))).filter(Boolean) : [];
   return { song: s, key: it.key, form: Core.form(it.form), note: it.note || '', view: it.view, size: sizeOf(it), room: need(s, it.view) * (it.room || 100) / 100, ...put(it), id: it.id, t: Paper.page(ct()).text / 100, chart: Core.chart(s.chart, sh), abc: s.abc ? Core.abc(s.abc, sh) : '', imgs: pics.map(p => p.g), tags: pics.map(p => p.tags) };
 };
 const paint = async () => {
@@ -512,8 +512,8 @@ const drawList = () => {
       <div><label for="k-${it.id}">연주할 키</label><div class="keys"><button data-a="down" aria-label="반음 내리기">−</button><select id="k-${it.id}" data-g="key">${opts(Core.keysFor(it.key).map(k => [k, k + (k === s.key ? ' (원키)' : '')]), it.key)}</select><button data-a="up" aria-label="반음 올리기">+</button></div></div>
       <p class="hint" data-h>${hints(it)}</p>
       ${s.images?.length && !s.abc && !s.chart ? `<div class="warn">이 곡은 악보 사진만 있어 키를 바꿔도 악보가 그대로입니다. 음표와 코드를 글자로 읽어 넣어야 키가 바뀝니다.${manual() ? ' 쓰고 있는 AI 채팅에 사진을 맡겨 읽을 수 있습니다.' : ''} <button data-a="edit" type="button" style="margin-top:8px">${WEB ? 'AI로 악보 읽기' : '악보 다시 분석하기'}</button></div>` : ''}
-      <div><label>송폼<input id="m-${it.id}" data-g="form" value="${esc(Core.form(it.form).join(' '))}" placeholder="Intro A B A B C B×2 Outro" autocapitalize="off"></label>
-      <div class="pal">${PAL.map(([a, b]) => `<button data-a="tok" data-v="${a}" title="${b}" aria-label="${b} 추가">${a}</button>`).join('')}<button data-a="back" aria-label="마지막 구간 지우기">지우기</button></div><p class="hint">A~F는 절, 프리코러스, 후렴 같은 구간입니다. 예: 절 A, 프리코러스 B, 후렴 C. bis는 바로 앞 구간을 한 번 더 부른다는 표시입니다</p></div>
+      <div><label>송폼<input id="m-${it.id}" data-g="form" value="${esc(Core.form(it.form).join(' '))}" placeholder="전 A B 간 A B C B×2 후" autocapitalize="off"></label>
+      <div class="pal">${PAL.map(([a, b]) => `<button data-a="tok" data-v="${a}" title="${b}" aria-label="${b} 추가">${a}</button>`).join('')}<button data-a="back" aria-label="마지막 구간 지우기">지우기</button></div><p class="hint">A~F는 절, 프리코러스, 후렴 같은 구간입니다. 예: 절 A, 프리코러스 B, 후렴 C. bis는 바로 앞 구간을 한 번 더 부른다는 표시이고, 전은 전주, 간은 간주, 후는 후주입니다</p></div>
       <div class="seg" role="group" aria-label="악보 종류">${VIEWS.map(([a, b]) => `<button data-a="view" data-v="${a}" aria-pressed="${it.view === a}">${b}</button>`).join('')}</div>
       ${versesOf(it).length ? `<div><p class="hint" id="v-${it.id}">부를 절 (누르면 빠지거나 들어갑니다)</p><div class="seg" role="group" aria-labelledby="v-${it.id}">${versesOf(it).map(v => `<button data-a="verse" data-v="${v}" aria-pressed="${it.view !== 'image' && sung(it).includes(v)}">${v}절</button>`).join('')}</div>
       ${it.view === 'image' ? '<p class="hint">원본 사진에서는 절을 뺄 수 없어, 고르면 새로 그린 악보로 바뀝니다.</p>' : ''}</div>` : ''}
@@ -796,7 +796,7 @@ const parter = async it => {
   if (staff && !T) { toast('이 악보는 마디를 나눌 수 없어 구간을 표시하지 못합니다. 원본으로 바꾸면 사진에 표시할 수 있습니다.'); return; }
   const P = staff ? [] : (await Promise.all((s.images || []).map(async i => ({ id: i, img: await getImage(i) })))).filter(p => p.img);
   if (!staff && !P.length) { toast('원본 사진을 찾지 못했습니다. 악보 수정에서 사진을 다시 올려 주세요.'); return; }
-  let at = staff ? Paper.partsOf(s.abc) : {}, marks = clone(s.marks || []).filter(m => P.some(p => p.id === m.id)), k = 0, auto = false;
+  let at = staff ? Paper.partsOf(s.abc) : {}, marks = clone(s.marks || []).filter(m => P.some(p => p.id === m.id)).map(m => ({ ...m, t: Core.short(m.t) })), k = 0, auto = false;
   const guess = () => Paper.guessParts(s.abc, s.chart); if (staff && !Object.keys(at).length) { at = guess(); auto = Object.keys(at).length > 0; }
   const used = () => staff ? Object.values(at) : marks.map(m => m.t), next = () => NAMES.find(n => /^[A-F]$/.test(n) && !used().includes(n)) || 'A'; let cur = next();
   show(`<h2 id="dlgt">구간 표시</h2><div class="stack"><p class="hint">구간 이름을 고른 뒤 ${staff ? '그 구간의 첫 가사를' : '악보에서 넣을 자리를(첫 가사 왼쪽을 권합니다)'} 누르세요. ${staff ? '같은 이름으로 다시 누르면 지워집니다.' : '표시를 끌면 옮겨지고, 누르면 지워집니다.'} 이 곡을 쓰는 모든 콘티에 나옵니다.</p>
@@ -944,7 +944,7 @@ const drawEditor = () => {
     <label>곡명<input id="e-title" data-e="title" value="${esc(s.title)}"></label>
     <label>작곡, 팀<input id="e-artist" data-e="artist" value="${esc(s.artist)}"></label>
     <div class="g2"><label>악보의 키<select id="e-key" data-e="key">${opts(K, s.key)}</select></label><label>박자<input id="e-meter" data-e="meter" value="${esc(s.meter)}"></label>
-    <label>빠르기(BPM)<input id="e-bpm" data-e="bpm" inputmode="numeric" value="${esc(s.bpm ?? '')}"></label><label>기본 송폼<input id="e-form" data-e="form" value="${esc(s.form)}"></label></div>
+    <label>빠르기(BPM)<input id="e-bpm" data-e="bpm" inputmode="numeric" value="${esc(s.bpm ?? '')}"></label><label>기본 송폼<input id="e-form" data-e="form" value="${esc(Core.form(s.form).join(' '))}"></label></div>
     <label>유튜브 링크<input id="e-url" data-e="url" type="url" value="${esc(s.url)}"></label>
     <div class="src" id="e-src"></div></div>
     <div class="stack"><label>코드+가사 (코드는 [G]처럼, 구간은 # A처럼, 절이 여럿이면 # A 1절)<textarea id="e-chart" data-e="chart" class="code" rows="12" spellcheck="false">${esc(s.chart)}</textarea></label>
