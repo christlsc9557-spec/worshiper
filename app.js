@@ -799,24 +799,32 @@ const parter = async it => {
   let at = staff ? Paper.partsOf(s.abc) : {}, marks = clone(s.marks || []).filter(m => P.some(p => p.id === m.id)), k = 0, auto = false;
   const guess = () => Paper.guessParts(s.abc, s.chart); if (staff && !Object.keys(at).length) { at = guess(); auto = Object.keys(at).length > 0; }
   const used = () => staff ? Object.values(at) : marks.map(m => m.t), next = () => NAMES.find(n => /^[A-F]$/.test(n) && !used().includes(n)) || 'A'; let cur = next();
-  show(`<h2 id="dlgt">구간 표시</h2><div class="stack"><p class="hint">구간 이름을 고른 뒤 ${staff ? '그 구간이 시작하는 마디를' : '악보에서 넣을 자리를'} 누르세요. ${staff ? '같은 이름으로 다시 누르면 지워집니다.' : '표시를 끌면 옮겨지고, 누르면 지워집니다.'} 이 곡을 쓰는 모든 콘티에 나옵니다.</p>
+  show(`<h2 id="dlgt">구간 표시</h2><div class="stack"><p class="hint">구간 이름을 고른 뒤 ${staff ? '그 구간의 첫 가사를' : '악보에서 넣을 자리를(첫 가사 왼쪽을 권합니다)'} 누르세요. ${staff ? '같은 이름으로 다시 누르면 지워집니다.' : '표시를 끌면 옮겨지고, 누르면 지워집니다.'} 이 곡을 쓰는 모든 콘티에 나옵니다.</p>
   ${auto ? '<p class="hint" id="t-auto"><b>가사를 보고 구간을 미리 넣어 두었습니다. 맞는지 확인해 주세요.</b></p>' : ''}
   <div class="pal" id="t-pal" role="group" aria-label="구간 이름">${NAMES.map(n => `<button type="button" data-n="${n}">${n}</button>`).join('')}</div>
   ${P.length > 1 ? `<div class="seg" role="group" aria-label="쪽">${P.map((_, i) => `<button type="button" data-pg="${i}">${i + 1}쪽</button>`).join('')}</div>` : ''}
   <div id="t-stage">${staff ? `<div class="parts">${T.lines.map(l => `<div class="cl"><img src="${esc(l.src)}" alt="" draggable="false">${l.bars.map(b => `<button type="button" class="cu" data-u="${b.i}" style="left:${pc(b.x)};width:${pc(b.w)}"></button>`).join('')}</div>`).join('')}</div>` : '<div id="t-pic"><img id="t-img" alt="구간을 표시할 원본 악보" draggable="false"></div>'}</div>
   <div class="acts">${staff && s.chart ? '<button type="button" id="t-guess">가사로 자동 표시</button>' : ''}<button type="button" id="t-clear">모두 지우기</button></div></div>
   <div class="foot"><button id="x">취소</button><button id="t-ok" class="mark">악보에 넣기</button></div>`);
+  const BARS = staff ? T.lines.flatMap(l => l.bars) : [];
   const pal = () => dlg.querySelectorAll('[data-n]').forEach(b => b.setAttribute('aria-pressed', b.dataset.n === cur));
   const paintT = () => {
     pal();
-    if (staff) { for (const b of dlg.querySelectorAll('.cu')) { const t = at[b.dataset.u]; b.innerHTML = t ? `<span class="tag">${esc(t)}</span>` : ''; b.setAttribute('aria-label', `${+b.dataset.u + 1}번째 마디${t ? ', ' + t : ''}`); } return; }
+    if (staff) { for (const b of dlg.querySelectorAll('.cu')) {
+      const B = BARS.find(x => x.i === +b.dataset.u), L = Object.entries(at).filter(([k]) => parseInt(k) === B.i);
+      b.innerHTML = L.map(([k, t]) => { const n = k.split('.')[1], x = n === undefined ? 0 : (B.sung.find(s => s[0] === +n)?.[1] ?? B.x) - B.x; return `<span class="tag" style="left:${pc(x / B.w)}">${esc(t)}</span>`; }).join('');
+      b.setAttribute('aria-label', `${B.i + 1}번째 마디${L.map(([, t]) => ', ' + t).join('')}`);
+    } return; }
     dlg.querySelectorAll('[data-pg]').forEach((b, j) => b.setAttribute('aria-pressed', j === k)); const pic = $('#t-pic'); pic.querySelectorAll('.tag').forEach(e => e.remove());
     marks.forEach((m, i) => { if (m.id !== P[k].id) return; const b = document.createElement('button'); b.type = 'button'; b.className = 'tag'; b.dataset.i = i; b.textContent = m.t; b.setAttribute('aria-label', m.t + ' 표시. 누르면 지웁니다'); b.style.left = pc(m.x); b.style.top = pc(m.y); pic.append(b); });
   };
   $('#t-pal').onclick = e => { const n = e.target.dataset.n; if (n) { cur = n; pal(); } };
   if (staff) {
-    $('.parts').onclick = e => { const b = e.target.closest('.cu'); if (!b) return; const u = b.dataset.u; if (at[u] === cur) delete at[u]; else { at[u] = cur; if (/^[A-F]$/.test(cur)) cur = next(); } paintT(); };
-    if ($('#t-guess')) $('#t-guess').onclick = () => { const g = guess(); if (Object.keys(g).length) { at = g; cur = next(); paintT(); } else toast('가사로 구간을 찾지 못했습니다. 마디를 눌러 직접 넣어 주세요.'); };
+    $('.parts').onclick = e => { const b = e.target.closest('.cu'); if (!b) return; // 누른 곳에서 가장 가까운 가사에 붙인다. 마디의 첫 가사면 마디에 붙인다
+      const B = BARS.find(x => x.i === +b.dataset.u), r = $('.parts').getBoundingClientRect(), px = (e.clientX - r.left) / r.width; let n = 0;
+      if (e.detail) B.sung.forEach((s, j) => { if (Math.abs(s[1] - px) < Math.abs(B.sung[n][1] - px)) n = j; });
+      const u = n ? B.i + '.' + B.sung[n][0] : String(B.i); if (at[u] === cur) delete at[u]; else { at[u] = cur; if (/^[A-F]$/.test(cur)) cur = next(); } paintT(); };
+    if ($('#t-guess')) $('#t-guess').onclick = () => { const g = guess(); if (Object.keys(g).length) { at = g; cur = next(); paintT(); } else toast('가사로 구간을 찾지 못했습니다. 첫 가사를 눌러 직접 넣어 주세요.'); };
   } else {
     const pic = $('#t-pic'), pos = e => { const r = $('#t-img').getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1)]; }; let d = null;
     const turnTo = i => { k = i; $('#t-img').src = P[k].img.src; paintT(); };
