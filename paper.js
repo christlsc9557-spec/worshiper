@@ -2,6 +2,9 @@
 const Paper = (() => {
   const FONT = '"IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif';
   const INK = '#1b1416', SOFT = '#6f6266', WINE = '#6a1733', MARK = '#ffd94a', LINE = '#cfc4c7';
+  // 파트마다 다른 색. 검은 글자가 잘 보이는 밝은 색만 쓴다. A1, B×2도 같은 파트의 색이다. 전, 간, 후는 회색
+  const TINT = { A: '#ffd94a', B: '#8ecbff', C: '#ffa498', D: '#b2e272', E: '#d2b4ff', F: '#ffbd6b', BIS: '#86e0d3' };
+  const tint = t => TINT[(/^([A-F])(?![a-wyz])/i.exec(t) || /^(bis)(?![a-z])/i.exec(t))?.[1].toUpperCase()] || '#ddd4d7';
   // 용지 설정. 길이는 mm로 저장하고 96dpi 픽셀로 바꿔 그린다.
   const MM = 96 / 25.4, SIZE = { A4: [210, 297], A3: [297, 420] };
   const BASE = { paper: 'A3', land: true, per: 4, cols: 0, size: 100, text: 100, margin: 5, gap: 5, mv: 1 };
@@ -55,14 +58,14 @@ const Paper = (() => {
   };
   const NS = 'http://www.w3.org/2000/svg';
   const drawParts = (svg, P, tune, px) => {
-    const box = (x, y, w, h, before) => { const r = document.createElementNS(NS, 'rect'); for (const [k, v] of Object.entries({ x, y, width: w, height: h, fill: MARK, stroke: 'none' })) r.setAttribute(k, v); before.before(r); };
+    const box = (x, y, w, h, before, name) => { const r = document.createElementNS(NS, 'rect'); for (const [k, v] of Object.entries({ x, y, width: w, height: h, fill: tint(name), stroke: 'none' })) r.setAttribute(k, v); before.before(r); };
     const chip = (name, place) => {
       const t = document.createElementNS(NS, 'text'), f = px(name.length > 2 ? TAG.small : TAG.f), h = px(TAG.h);
       for (const [k, v] of Object.entries({ 'font-family': 'Arial', 'font-size': f, 'font-weight': 'bold', fill: INK, stroke: 'none' })) t.setAttribute(k, v);
       t.textContent = name; svg.append(t); const w = t.getBBox().width + px(TAG.pad) * 2, [x, y] = place(w, h);
-      t.setAttribute('x', x + px(TAG.pad)); t.setAttribute('y', y + h / 2 + f * .36); box(x, y, w, h, t);
+      t.setAttribute('x', x + px(TAG.pad)); t.setAttribute('y', y + h / 2 + f * .36); box(x, y, w, h, t, name);
     };
-    for (const t of svg.querySelectorAll('text.abcjs-part')) { const b = t.getBBox(); box(b.x - px(5), b.y - 1, b.width + px(10), b.height + 1, t); }
+    for (const t of svg.querySelectorAll('text.abcjs-part')) { const b = t.getBBox(); box(b.x - px(5), b.y - 1, b.width + px(10), b.height + 1, t, t.textContent.trim()); }
     const S = [...svg.querySelectorAll('.abcjs-staff')].map(g => g.getBBox()).sort((a, b) => a.y - b.y), O = svg.getBoundingClientRect(), rows = (tune?.lines || []).filter(l => l.staff);
     for (const [n, name] of Object.entries(P.at)) if (S[n]) chip(name, (w, h) => [S[n].x, S[n].y - h - 9]);
     for (const { line, name, j, v } of P.spots) {
@@ -418,7 +421,7 @@ const Paper = (() => {
       if (ly + l.h > y + h + 2) continue;
       if (l.head !== undefined) {
         font(c, s * 1.15, 1); const tw = c.measureText(l.head).width;
-        c.fillStyle = MARK; c.fillRect(lx, ly + s * .35, tw + s * .8, s * 1.5);
+        c.fillStyle = tint(l.head); c.fillRect(lx, ly + s * .35, tw + s * .8, s * 1.5);
         text(c, l.head, lx + s * .4, ly + s * 1.5, s * 1.15, { b: 1 });
       } else if (l.g) {
         const cy = ly + s, ty = ly + (l.ch ? s * 1.25 : 0) + s;
@@ -439,7 +442,7 @@ const Paper = (() => {
     for (const t of tokens) {
       font(c, 20 * k, 1); const tw = c.measureText(t).width + 12 * k;
       if (cx + tw > x + w) { cx = x; cy += h + 5 * k; }
-      c.fillStyle = /^[A-F](?![a-wyz])/i.test(t) ? MARK : '#f3edef'; c.fillRect(cx, cy, tw, h);
+      c.fillStyle = tint(t); c.fillRect(cx, cy, tw, h);
       text(c, t, cx + 6 * k, cy + 22 * k, 20 * k, { b: 1 });
       cx += tw + 4 * k;
     }
@@ -453,7 +456,7 @@ const Paper = (() => {
   // 원본 사진 위의 구간 표시. x, y는 표시의 가운데이고 사진 안의 0~1이다.
   const drawTag = (c, t, x, y, k) => {
     font(c, 32 * k, 1); const w = c.measureText(t).width + 18 * k, h = 41 * k;
-    c.fillStyle = MARK; c.fillRect(x - w / 2, y - h / 2, w, h); c.strokeStyle = INK; c.lineWidth = 1; c.strokeRect(x - w / 2, y - h / 2, w, h);
+    c.fillStyle = tint(t); c.fillRect(x - w / 2, y - h / 2, w, h); c.strokeStyle = INK; c.lineWidth = 1; c.strokeRect(x - w / 2, y - h / 2, w, h);
     text(c, t, x, y + 11.5 * k, 32 * k, { b: 1, a: 'center' });
   };
 
@@ -603,5 +606,5 @@ const Paper = (() => {
     }
     return { pages, L, units };
   };
-  return { MM, page, colsOf, widthsOf, split, columns, place, imgFit, barsOf, rows, verses, pickVerses, chartVerses, pickLines, pickBars, strips, partsOf, setParts, guessParts, render, checkBars, engrave, loadImg, dateText };
+  return { MM, tint, page, colsOf, widthsOf, split, columns, place, imgFit, barsOf, rows, verses, pickVerses, chartVerses, pickLines, pickBars, strips, partsOf, setParts, guessParts, render, checkBars, engrave, loadImg, dateText };
 })();

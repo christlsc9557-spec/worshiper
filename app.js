@@ -513,7 +513,7 @@ const drawList = () => {
       <p class="hint" data-h>${hints(it)}</p>
       ${s.images?.length && !s.abc && !s.chart ? `<div class="warn">이 곡은 악보 사진만 있어 키를 바꿔도 악보가 그대로입니다. 음표와 코드를 글자로 읽어 넣어야 키가 바뀝니다.${manual() ? ' 쓰고 있는 AI 채팅에 사진을 맡겨 읽을 수 있습니다.' : ''} <button data-a="edit" type="button" style="margin-top:8px">${WEB ? 'AI로 악보 읽기' : '악보 다시 분석하기'}</button></div>` : ''}
       <div><label>송폼<input id="m-${it.id}" data-g="form" value="${esc(Core.form(it.form).join(' '))}" placeholder="전 A B 간 A B C B×2 후" autocapitalize="off"></label>
-      <div class="pal">${PAL.map(([a, b]) => `<button data-a="tok" data-v="${a}" title="${b}" aria-label="${b} 추가">${a}</button>`).join('')}<button data-a="back" aria-label="마지막 구간 지우기">지우기</button></div><p class="hint">A~F는 절, 프리코러스, 후렴 같은 구간입니다. 예: 절 A, 프리코러스 B, 후렴 C. bis는 바로 앞 구간을 한 번 더 부른다는 표시이고, 전은 전주, 간은 간주, 후는 후주입니다</p></div>
+      <div class="pal">${PAL.map(([a, b]) => `<button data-a="tok" data-v="${a}" style="--c:${Paper.tint(a)}" title="${b}" aria-label="${b} 추가">${a}</button>`).join('')}<button data-a="back" aria-label="마지막 구간 지우기">지우기</button></div><p class="hint">A~F는 절, 프리코러스, 후렴 같은 구간입니다. 예: 절 A, 프리코러스 B, 후렴 C. bis는 바로 앞 구간을 한 번 더 부른다는 표시이고, 전은 전주, 간은 간주, 후는 후주입니다</p></div>
       <div class="seg" role="group" aria-label="악보 종류">${VIEWS.map(([a, b]) => `<button data-a="view" data-v="${a}" aria-pressed="${it.view === a}">${b}</button>`).join('')}</div>
       ${versesOf(it).length ? `<div><p class="hint" id="v-${it.id}">부를 절 (누르면 빠지거나 들어갑니다)</p><div class="seg" role="group" aria-labelledby="v-${it.id}">${versesOf(it).map(v => `<button data-a="verse" data-v="${v}" aria-pressed="${it.view !== 'image' && sung(it).includes(v)}">${v}절</button>`).join('')}</div>
       ${it.view === 'image' ? '<p class="hint">원본 사진에서는 절을 뺄 수 없어, 고르면 새로 그린 악보로 바뀝니다.</p>' : ''}</div>` : ''}
@@ -801,7 +801,7 @@ const parter = async it => {
   const used = () => staff ? Object.values(at) : marks.map(m => m.t), next = () => NAMES.find(n => /^[A-F]$/.test(n) && !used().includes(n)) || 'A'; let cur = next();
   show(`<h2 id="dlgt">구간 표시</h2><div class="stack"><p class="hint">구간 이름을 고른 뒤 ${staff ? '그 구간의 첫 가사를' : '악보에서 넣을 자리를(첫 가사 왼쪽을 권합니다)'} 누르세요. ${staff ? '같은 이름으로 다시 누르면 지워집니다.' : '표시를 끌면 옮겨지고, 누르면 지워집니다.'} 이 곡을 쓰는 모든 콘티에 나옵니다.</p>
   ${auto ? '<p class="hint" id="t-auto"><b>가사를 보고 구간을 미리 넣어 두었습니다. 맞는지 확인해 주세요.</b></p>' : ''}
-  <div class="pal" id="t-pal" role="group" aria-label="구간 이름">${NAMES.map(n => `<button type="button" data-n="${n}">${n}</button>`).join('')}</div>
+  <div class="pal" id="t-pal" role="group" aria-label="구간 이름">${NAMES.map(n => `<button type="button" data-n="${n}" style="--c:${Paper.tint(n)}">${n}</button>`).join('')}</div>
   ${P.length > 1 ? `<div class="seg" role="group" aria-label="쪽">${P.map((_, i) => `<button type="button" data-pg="${i}">${i + 1}쪽</button>`).join('')}</div>` : ''}
   <div id="t-stage">${staff ? `<div class="parts">${T.lines.map(l => `<div class="cl"><img src="${esc(l.src)}" alt="" draggable="false">${l.bars.map(b => `<button type="button" class="cu" data-u="${b.i}" style="left:${pc(b.x)};width:${pc(b.w)}"></button>`).join('')}</div>`).join('')}</div>` : '<div id="t-pic"><img id="t-img" alt="구간을 표시할 원본 악보" draggable="false"></div>'}</div>
   <div class="acts">${staff && s.chart ? '<button type="button" id="t-guess">가사로 자동 표시</button>' : ''}<button type="button" id="t-clear">모두 지우기</button></div></div>
@@ -812,11 +812,11 @@ const parter = async it => {
     pal();
     if (staff) { for (const b of dlg.querySelectorAll('.cu')) {
       const B = BARS.find(x => x.i === +b.dataset.u), L = Object.entries(at).filter(([k]) => parseInt(k) === B.i);
-      b.innerHTML = L.map(([k, t]) => { const n = k.split('.')[1], x = n === undefined ? 0 : (B.sung.find(s => s[0] === +n)?.[1] ?? B.x) - B.x; return `<span class="tag" style="left:${pc(x / B.w)}">${esc(t)}</span>`; }).join('');
+      b.innerHTML = L.map(([k, t]) => { const n = k.split('.')[1], x = n === undefined ? 0 : (B.sung.find(s => s[0] === +n)?.[1] ?? B.x) - B.x; return `<span class="tag" style="left:${pc(x / B.w)};--c:${Paper.tint(t)}">${esc(t)}</span>`; }).join('');
       b.setAttribute('aria-label', `${B.i + 1}번째 마디${L.map(([, t]) => ', ' + t).join('')}`);
     } return; }
     dlg.querySelectorAll('[data-pg]').forEach((b, j) => b.setAttribute('aria-pressed', j === k)); const pic = $('#t-pic'); pic.querySelectorAll('.tag').forEach(e => e.remove());
-    marks.forEach((m, i) => { if (m.id !== P[k].id) return; const b = document.createElement('button'); b.type = 'button'; b.className = 'tag'; b.dataset.i = i; b.textContent = m.t; b.setAttribute('aria-label', m.t + ' 표시. 누르면 지웁니다'); b.style.left = pc(m.x); b.style.top = pc(m.y); pic.append(b); });
+    marks.forEach((m, i) => { if (m.id !== P[k].id) return; const b = document.createElement('button'); b.type = 'button'; b.className = 'tag'; b.style.setProperty('--c', Paper.tint(m.t)); b.dataset.i = i; b.textContent = m.t; b.setAttribute('aria-label', m.t + ' 표시. 누르면 지웁니다'); b.style.left = pc(m.x); b.style.top = pc(m.y); pic.append(b); });
   };
   $('#t-pal').onclick = e => { const n = e.target.dataset.n; if (n) { cur = n; pal(); } };
   if (staff) {
