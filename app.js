@@ -4,7 +4,7 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 
 const clone = o => JSON.parse(JSON.stringify(o));
 // 로그인 없이 쓰는 공개 웹 버전인지. 공개 버전의 index.html이 CONTI_WEB을 켠다.
 const WEB = !!self.CONTI_WEB;
-const PAL = [['Intro', '전주'], ...[...'ABCDEF'].map(x => [x, x + ' 파트']), ['Inter', '간주'], ['Outro', '후주']];
+const PAL = [['Intro', '전주'], ...[...'ABCDEF'].map(x => [x, x + ' 파트']), ['bis', '반복(bis)'], ['Inter', '간주'], ['Outro', '후주']];
 const VIEWS = [['staff', '오선보'], ['chart', '코드+가사'], ['image', '원본']];
 const PRESETS = [['A3', 1, 4, 'A3 가로 4곡'], ['A3', 1, 4, 'A3 3단 4곡', 3], ['A3', 1, 3, 'A3 가로 3곡'], ['A3', 0, 3, 'A3 세로 3곡'], ['A3', 1, 6, 'A3 3단 6곡', 3], ['A3', 1, 2, 'A3 가로 2곡'], ['A4', 1, 2, 'A4 가로 2곡'], ['A4', 0, 1, 'A4 세로 1곡']];
 const S = { songs: clone(SAMPLES), contis: {}, cur: null, open: null, ready: false };
@@ -513,7 +513,7 @@ const drawList = () => {
       <p class="hint" data-h>${hints(it)}</p>
       ${s.images?.length && !s.abc && !s.chart ? `<div class="warn">이 곡은 악보 사진만 있어 키를 바꿔도 악보가 그대로입니다. 음표와 코드를 글자로 읽어 넣어야 키가 바뀝니다.${manual() ? ' 쓰고 있는 AI 채팅에 사진을 맡겨 읽을 수 있습니다.' : ''} <button data-a="edit" type="button" style="margin-top:8px">${WEB ? 'AI로 악보 읽기' : '악보 다시 분석하기'}</button></div>` : ''}
       <div><label>송폼<input id="m-${it.id}" data-g="form" value="${esc(Core.form(it.form).join(' '))}" placeholder="Intro A B A B C B×2 Outro" autocapitalize="off"></label>
-      <div class="pal">${PAL.map(([a, b]) => `<button data-a="tok" data-v="${a}" title="${b}" aria-label="${b} 추가">${a}</button>`).join('')}<button data-a="back" aria-label="마지막 구간 지우기">지우기</button></div><p class="hint">A~F는 절, 프리코러스, 후렴 같은 구간입니다. 예: 절 A, 프리코러스 B, 후렴 C</p></div>
+      <div class="pal">${PAL.map(([a, b]) => `<button data-a="tok" data-v="${a}" title="${b}" aria-label="${b} 추가">${a}</button>`).join('')}<button data-a="back" aria-label="마지막 구간 지우기">지우기</button></div><p class="hint">A~F는 절, 프리코러스, 후렴 같은 구간입니다. 예: 절 A, 프리코러스 B, 후렴 C. bis는 바로 앞 구간을 한 번 더 부른다는 표시입니다</p></div>
       <div class="seg" role="group" aria-label="악보 종류">${VIEWS.map(([a, b]) => `<button data-a="view" data-v="${a}" aria-pressed="${it.view === a}">${b}</button>`).join('')}</div>
       ${versesOf(it).length ? `<div><p class="hint" id="v-${it.id}">부를 절 (누르면 빠지거나 들어갑니다)</p><div class="seg" role="group" aria-labelledby="v-${it.id}">${versesOf(it).map(v => `<button data-a="verse" data-v="${v}" aria-pressed="${it.view !== 'image' && sung(it).includes(v)}">${v}절</button>`).join('')}</div>
       ${it.view === 'image' ? '<p class="hint">원본 사진에서는 절을 뺄 수 없어, 고르면 새로 그린 악보로 바뀝니다.</p>' : ''}</div>` : ''}
@@ -824,7 +824,7 @@ const parter = async it => {
       const B = BARS.find(x => x.i === +b.dataset.u), r = $('.parts').getBoundingClientRect(), px = (e.clientX - r.left) / r.width; let n = 0;
       if (e.detail) B.sung.forEach((s, j) => { if (Math.abs(s[1] - px) < Math.abs(B.sung[n][1] - px)) n = j; });
       const u = n ? B.i + '.' + B.sung[n][0] : String(B.i); if (at[u] === cur) delete at[u]; else { at[u] = cur; if (/^[A-F]$/.test(cur)) cur = next(); } paintT(); };
-    if ($('#t-guess')) $('#t-guess').onclick = () => { const g = guess(); if (Object.keys(g).length) { at = g; cur = next(); paintT(); } else toast('가사로 구간을 찾지 못했습니다. 첫 가사를 눌러 직접 넣어 주세요.'); };
+    if ($('#t-guess')) $('#t-guess').onclick = () => { const g = guess(); if (Object.keys(g).length) { at = { ...Object.fromEntries(Object.entries(at).filter(([, t]) => !/^[A-F]/.test(t))), ...g }; cur = next(); paintT(); } else toast('가사로 구간을 찾지 못했습니다. 첫 가사를 눌러 직접 넣어 주세요.'); };
   } else {
     const pic = $('#t-pic'), pos = e => { const r = $('#t-img').getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1)]; }; let d = null;
     const turnTo = i => { k = i; $('#t-img').src = P[k].img.src; paintT(); };
