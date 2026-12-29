@@ -279,6 +279,7 @@ const take = (song, r, from) => {
   if (+r.bpm > 20 && +r.bpm < 300 && (from === 'sheet' || !song.bpm)) song.bpm = Math.round(+r.bpm);
   if (Array.isArray(r.form) && r.form.length && (from === 'sheet' || !song.form)) song.form = Core.form(r.form.map(String)).slice(0, 40).join(' ');
   Core.letters(song);
+  if (from === 'sheet' && song.abc && !Object.keys(Paper.partsOf(song.abc)).length) song.abc = Paper.setParts(song.abc, Paper.guessParts(song.abc, song.chart)) || song.abc;
   song.unsure = (Array.isArray(r.unsure) ? r.unsure : []).map(x => str(x)).filter(Boolean).slice(0, 8);
   if (from === 'tube') song.sources = (Array.isArray(r.sources) ? r.sources : []).map(x => str(x, 500)).filter(x => /^https?:\/\//.test(x)).slice(0, 5);
 };
@@ -339,7 +340,8 @@ const sizeOf = it => Paper.page(ct()).size / 100 * (it.size || 100) / 100;
 const put = it => ({ tall: (it.tall || 0) / 100, fill: !!it.fill, col: it.col || 0, join: !!it.join, st: it.st || 1, iz: it.pz || Math.min(1, sizeOf(it)) });
 const resolve = async it => {
   const song = S.songs[it.song] || { ...blank(), title: '삭제된 곡' }, s = { ...song, abc: Paper.pickBars(Paper.pickVerses(song.abc, it.verses), it.bars), chart: Paper.pickLines(song.chart, it.verses, it.lines) }, sh = Core.shift(s.key, it.key);
-  return { song: s, key: it.key, form: Core.form(it.form), note: it.note || '', view: it.view, size: sizeOf(it), room: need(s, it.view) * (it.room || 100) / 100, ...put(it), id: it.id, t: Paper.page(ct()).text / 100, chart: Core.chart(s.chart, sh), abc: s.abc ? Core.abc(s.abc, sh) : '', imgs: it.view === 'image' ? (await Promise.all((s.images || []).map(async id => cut(await getImage(id), it.crop?.find(r => r.id === id))))).filter(Boolean) : [] };
+  const pics = it.view === 'image' ? (await Promise.all((s.images || []).map(async id => { const r = it.crop?.find(r => r.id === id), g = cut(await getImage(id), r), c = r || { x: 0, y: 0, w: 1, h: 1 }; return g && { g, tags: (s.marks || []).filter(m => m.id === id).map(m => ({ t: m.t, x: (m.x - c.x) / c.w, y: (m.y - c.y) / c.h })).filter(m => m.x >= 0 && m.x <= 1 && m.y >= 0 && m.y <= 1) }; }))).filter(Boolean) : [];
+  return { song: s, key: it.key, form: Core.form(it.form), note: it.note || '', view: it.view, size: sizeOf(it), room: need(s, it.view) * (it.room || 100) / 100, ...put(it), id: it.id, t: Paper.page(ct()).text / 100, chart: Core.chart(s.chart, sh), abc: s.abc ? Core.abc(s.abc, sh) : '', imgs: pics.map(p => p.g), tags: pics.map(p => p.tags) };
 };
 const paint = async () => {
   if (drag) { draw(); return; }
@@ -480,7 +482,7 @@ const colBox = (it, i, p) => {
 };
 // 지금 보이는 악보에 맞는 자르기: 오선보는 마디, 코드+가사는 줄, 원본은 사진
 const cutKind = it => { const s = S.songs[it.song] || {}; return it.view === 'staff' && s.abc?.trim() ? 'bars' : it.view === 'chart' && s.chart?.trim() ? 'lines' : s.images?.length ? 'image' : ''; };
-const shapeBtns = it => `${cutKind(it) ? '<button type="button" data-a="crop">악보 자르기</button>' : ''}${it.view === 'image' && (it.st || it.pz) ? '<button type="button" data-a="ratio">원래 비율로</button>' : ''}`;
+const shapeBtns = it => `${cutKind(it) ? '<button type="button" data-a="crop">악보 자르기</button>' : ''}${/bars|image/.test(cutKind(it)) ? '<button type="button" data-a="part">구간 표시</button>' : ''}${it.view === 'image' && (it.st || it.pz) ? '<button type="button" data-a="ratio">원래 비율로</button>' : ''}`;
 const ratio = it => { for (const k of ['st', 'pz', 'tall', 'fill']) delete it[k]; };
 
 const opts = (l, v) => l.map(([a, b]) => `<option value="${esc(a)}"${a === v ? ' selected' : ''}>${esc(b)}</option>`).join('');
@@ -574,7 +576,7 @@ $('#paper').addEventListener('change', e => { const d = e.target.dataset; if (d.
 $('#paper').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.a) {
-    const i = +b.closest('fieldset').dataset.i, it = ct().items[i]; if (d.a === 'crop') { cropper(it); return; }
+    const i = +b.closest('fieldset').dataset.i, it = ct().items[i]; if (d.a === 'crop') { cropper(it); return; } if (d.a === 'part') { parter(it); return; }
     if (d.a === 'col') setCol(i, +d.v); if (d.a === 'join') setJoin(i); if (d.a === 'ratio') ratio(it);
     drawList(); drawPaper(); touch(); $(`#paper [data-i="${i}"] [data-a="${d.a}"]${d.v ? `[data-v="${d.v}"]` : ''}`)?.focus(); return;
   }
@@ -616,6 +618,7 @@ $('#list').addEventListener('click', e => {
   if (a === 'open') { S.open = S.open === it.id ? null : it.id; drawList(); return; }
   if (a === 'edit') { editor(it.song); return; }
   if (a === 'crop') { cropper(it); return; }
+  if (a === 'part') { parter(it); return; }
   if (a === 'col') setCol(i, +v);
   if (a === 'join') setJoin(i);
   if (a === 'ratio') ratio(it);
@@ -785,6 +788,53 @@ const cutter = it => {
     close(); drawList(); touch(); toast('고른 부분을 콘티에 넣었습니다.', () => { const i = ct().items.findIndex(x => x.id === old.id); if (i >= 0) { ct().items[i] = old; drawList(); touch(); } });
   };
   mark();
+};
+// 구간 표시: 오선보는 마디 앞에, 원본은 사진의 누른 자리에 A, B 같은 이름을 넣는다. 곡에 저장해 이 곡을 쓰는 콘티마다 나온다.
+const parter = async it => {
+  const id = it.song, s = S.songs[id], staff = cutKind(it) === 'bars', NAMES = PAL.map(([a]) => a);
+  const T = staff ? Paper.strips(Core.abc(Paper.setParts(Paper.pickVerses(s.abc, it.verses), {}) || s.abc, Core.shift(s.key, it.key))) : null;
+  if (staff && !T) { toast('이 악보는 마디를 나눌 수 없어 구간을 표시하지 못합니다. 원본으로 바꾸면 사진에 표시할 수 있습니다.'); return; }
+  const P = staff ? [] : (await Promise.all((s.images || []).map(async i => ({ id: i, img: await getImage(i) })))).filter(p => p.img);
+  if (!staff && !P.length) { toast('원본 사진을 찾지 못했습니다. 악보 수정에서 사진을 다시 올려 주세요.'); return; }
+  let at = staff ? Paper.partsOf(s.abc) : {}, marks = clone(s.marks || []).filter(m => P.some(p => p.id === m.id)), k = 0, auto = false;
+  const guess = () => Paper.guessParts(s.abc, s.chart); if (staff && !Object.keys(at).length) { at = guess(); auto = Object.keys(at).length > 0; }
+  const used = () => staff ? Object.values(at) : marks.map(m => m.t), next = () => NAMES.find(n => /^[A-F]$/.test(n) && !used().includes(n)) || 'A'; let cur = next();
+  show(`<h2 id="dlgt">구간 표시</h2><div class="stack"><p class="hint">구간 이름을 고른 뒤 ${staff ? '그 구간이 시작하는 마디를' : '악보에서 넣을 자리를'} 누르세요. ${staff ? '같은 이름으로 다시 누르면 지워집니다.' : '표시를 끌면 옮겨지고, 누르면 지워집니다.'} 이 곡을 쓰는 모든 콘티에 나옵니다.</p>
+  ${auto ? '<p class="hint" id="t-auto"><b>가사를 보고 구간을 미리 넣어 두었습니다. 맞는지 확인해 주세요.</b></p>' : ''}
+  <div class="pal" id="t-pal" role="group" aria-label="구간 이름">${NAMES.map(n => `<button type="button" data-n="${n}">${n}</button>`).join('')}</div>
+  ${P.length > 1 ? `<div class="seg" role="group" aria-label="쪽">${P.map((_, i) => `<button type="button" data-pg="${i}">${i + 1}쪽</button>`).join('')}</div>` : ''}
+  <div id="t-stage">${staff ? `<div class="parts">${T.lines.map(l => `<div class="cl"><img src="${esc(l.src)}" alt="" draggable="false">${l.bars.map(b => `<button type="button" class="cu" data-u="${b.i}" style="left:${pc(b.x)};width:${pc(b.w)}"></button>`).join('')}</div>`).join('')}</div>` : '<div id="t-pic"><img id="t-img" alt="구간을 표시할 원본 악보" draggable="false"></div>'}</div>
+  <div class="acts">${staff && s.chart ? '<button type="button" id="t-guess">가사로 자동 표시</button>' : ''}<button type="button" id="t-clear">모두 지우기</button></div></div>
+  <div class="foot"><button id="x">취소</button><button id="t-ok" class="mark">악보에 넣기</button></div>`);
+  const pal = () => dlg.querySelectorAll('[data-n]').forEach(b => b.setAttribute('aria-pressed', b.dataset.n === cur));
+  const paintT = () => {
+    pal();
+    if (staff) { for (const b of dlg.querySelectorAll('.cu')) { const t = at[b.dataset.u]; b.innerHTML = t ? `<span class="tag">${esc(t)}</span>` : ''; b.setAttribute('aria-label', `${+b.dataset.u + 1}번째 마디${t ? ', ' + t : ''}`); } return; }
+    dlg.querySelectorAll('[data-pg]').forEach((b, j) => b.setAttribute('aria-pressed', j === k)); const pic = $('#t-pic'); pic.querySelectorAll('.tag').forEach(e => e.remove());
+    marks.forEach((m, i) => { if (m.id !== P[k].id) return; const b = document.createElement('button'); b.type = 'button'; b.className = 'tag'; b.dataset.i = i; b.textContent = m.t; b.setAttribute('aria-label', m.t + ' 표시. 누르면 지웁니다'); b.style.left = pc(m.x); b.style.top = pc(m.y); pic.append(b); });
+  };
+  $('#t-pal').onclick = e => { const n = e.target.dataset.n; if (n) { cur = n; pal(); } };
+  if (staff) {
+    $('.parts').onclick = e => { const b = e.target.closest('.cu'); if (!b) return; const u = b.dataset.u; if (at[u] === cur) delete at[u]; else { at[u] = cur; if (/^[A-F]$/.test(cur)) cur = next(); } paintT(); };
+    if ($('#t-guess')) $('#t-guess').onclick = () => { const g = guess(); if (Object.keys(g).length) { at = g; cur = next(); paintT(); } else toast('가사로 구간을 찾지 못했습니다. 마디를 눌러 직접 넣어 주세요.'); };
+  } else {
+    const pic = $('#t-pic'), pos = e => { const r = $('#t-img').getBoundingClientRect(); return [clamp((e.clientX - r.left) / r.width, 0, 1), clamp((e.clientY - r.top) / r.height, 0, 1)]; }; let d = null;
+    const turnTo = i => { k = i; $('#t-img').src = P[k].img.src; paintT(); };
+    dlg.querySelectorAll('[data-pg]').forEach(b => { b.onclick = () => turnTo(+b.dataset.pg); });
+    pic.onpointerdown = e => { const g = e.target.closest('.tag'); if (!g || e.button) return; e.preventDefault(); pic.setPointerCapture(e.pointerId); d = { g, m: marks[g.dataset.i], x: e.clientX, y: e.clientY, moved: false }; };
+    pic.onpointermove = e => { if (!d || (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5)) return; d.moved = true; [d.m.x, d.m.y] = pos(e); d.g.style.left = pc(d.m.x); d.g.style.top = pc(d.m.y); };
+    let skip = false; pic.onpointerup = () => { if (!d) return; if (!d.moved) { marks.splice(marks.indexOf(d.m), 1); paintT(); } d = null; skip = true; setTimeout(() => { skip = false; }); }; pic.onpointercancel = () => { d = null; };
+    pic.onclick = e => { if (skip) return; const g = e.target.closest('.tag'); if (g) { marks.splice(+g.dataset.i, 1); paintT(); return; } const [x, y] = pos(e); marks.push({ id: P[k].id, x: Math.round(x * 1e4) / 1e4, y: Math.round(y * 1e4) / 1e4, t: cur }); if (/^[A-F]$/.test(cur)) cur = next(); paintT(); };
+    turnTo(0);
+  }
+  $('#t-clear').onclick = () => { at = {}; marks = []; cur = 'A'; paintT(); }; $('#x').onclick = close;
+  $('#t-ok').onclick = () => {
+    const now = S.songs[id], old = clone(now), i = ct().items.find(x => x.id === it.id); if (!now) { close(); return; }
+    if (staff) { const abc = now.abc === s.abc ? Paper.setParts(now.abc, at) : null; if (abc === null) { toast('악보가 그사이 바뀌었습니다. 창을 닫고 다시 해 주세요.'); return; } now.abc = abc; }
+    else { if (marks.length) now.marks = marks; else delete now.marks; if (i) i.view = 'image'; }
+    save('songs', id); close(); drawList(); touch(); toast('구간을 악보에 표시했습니다.', () => { S.songs[id] = old; save('songs', id); drawList(); touch(); });
+  };
+  paintT();
 };
 const cropper = async it => {
   if (cutKind(it) !== 'image') { cutter(it); return; }
@@ -1119,7 +1169,7 @@ const pack = async (contis, songs, pics) => {
   for (const id of songs) {
     const s = S.songs[id]; if (!s) continue;
     const { images, ...rest } = clone(s); out.songs[id] = rest;
-    if (pics) { const got = await Promise.all((images || []).map(getImage)), L = got.filter(Boolean); order[id] = (images || []).filter((_, i) => got[i]); rest.pics = []; for (const i of L) rest.pics.push(await dataUrl(await toJpeg(i, 0, 0, i.naturalWidth, i.naturalHeight, 1800))); }
+    if (pics) { const got = await Promise.all((images || []).map(getImage)), L = got.filter(Boolean); order[id] = (images || []).filter((_, i) => got[i]); rest.marks = (rest.marks || []).flatMap(m => { const n = order[id].indexOf(m.id); return n < 0 ? [] : [{ n, x: m.x, y: m.y, t: m.t }]; }); rest.pics = []; for (const i of L) rest.pics.push(await dataUrl(await toJpeg(i, 0, 0, i.naturalWidth, i.naturalHeight, 1800))); }
   }
   // 사진의 id는 받는 쪽에서 달라지므로 자른 자리는 몇 번째 사진인지로 적는다
   for (const c of Object.values(out.contis)) for (const i of c.items || []) if (i.crop) i.crop = i.crop.flatMap(r => { const n = (order[i.song] || []).indexOf(r.id); return n < 0 ? [] : [{ ...r, id: undefined, n }]; });
@@ -1149,7 +1199,7 @@ const contiIn = (c, ids) => {
     items: (Array.isArray(c.items) ? c.items : []).filter(i => i && Object.hasOwn(ids, i.song)).slice(0, 40).map(i => ({ id: uid(), song: ids[i.song], key: Core.key(str(i.key))?.name || S.songs[ids[i.song]].key, form: str(i.form, 400), note: str(i.note, 2000), view: VIEWS.some(([v]) => v === i.view) ? i.view : 'staff', size: num(i.size, 50, 200), room: num(i.room, 10, 400), tall: num(i.tall, 0, 100), fill: i.fill ? true : undefined, col: Math.round(num(i.col, 0, 6) ?? 0) || undefined, join: i.join ? true : undefined, st: num(i.st, .02, 50), pz: num(i.pz, .02, 1), bars: keepIn(i.bars), lines: keepIn(i.lines), crop: cropIn(i.crop, S.songs[ids[i.song]]?.images || []), verses: Array.isArray(i.verses) && i.verses.length ? i.verses.filter(v => Number.isInteger(v) && v > 0 && v < 10).slice(0, 9) : undefined, formAll: typeof i.formAll === 'string' ? str(i.formAll, 400) : undefined }))
   });
 };
-const sameSong = s => { const { images, pics, ...r } = s; return canon(songIn(r)); };
+const sameSong = s => { const { images, pics, marks, ...r } = s; return canon(songIn(r)); };
 const sameConti = c => canon({ ...c, at: 0, items: c.items.map(i => ({ ...i, id: 0 })) });
 const unpack = async text => {
   let d; try { d = JSON.parse(text); } catch { /* 아래에서 알린다 */ }
@@ -1163,6 +1213,7 @@ const unpack = async text => {
     const old = Object.keys(S.songs).find(k => sameSong(S.songs[k]) === sig && (S.songs[k].images?.length || !pics.length));
     if (old) { ids[id] = old; continue; }
     for (const p of pics) try { const i = await Paper.loadImg(p); s.images.push(await putImage(await toJpeg(i, 0, 0, i.naturalWidth, i.naturalHeight, 1800))); } catch (e) { console.warn('pic', e); }
+    const marks = (Array.isArray(raw.marks) ? raw.marks : []).slice(0, 60).flatMap(m => { const id = s.images[m?.n], x = num(m?.x, 0, 1), y = num(m?.y, 0, 1), t = str(m?.t, 8).trim(); return id && t && x !== undefined && y !== undefined ? [{ id, x, y, t }] : []; }); if (marks.length) s.marks = marks;
     const nid = uid(); S.songs[nid] = s; ids[id] = nid; n.songs++; save('songs', nid);
   }
   const C = d.contis && typeof d.contis === 'object' ? Object.values(d.contis).slice(0, 1000) : [];

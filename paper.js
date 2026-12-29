@@ -12,32 +12,61 @@ const Paper = (() => {
   const SCALE = 2, staffCache = new Map();
   const loadImg = src => new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = no; i.src = src; });
 
-  const clean = abc => abc.split('\n').filter(l => !/^([TCQSRNZOABH]):/.test(l) && !/^%%/.test(l) && l.trim()).join('\n');
+  // 구간 표시(P:)는 다음 보표 줄의 앞에 [P:A] 꼴로 모은다. K: 앞의 P:는 연주 순서라서 뺀다.
+  const clean = abc => {
+    let body = false, part = '';
+    return abc.split('\n').filter(l => !/^([TCQSRNZOABH]):/.test(l) && !/^%%/.test(l) && l.trim()).flatMap(l => {
+      if (/^P:/.test(l)) { if (body) part = '[P:' + l.slice(2).trim() + ']'; return []; }
+      if (/^K:/.test(l)) body = true;
+      if (part && !/^([A-Za-z]:|%)/.test(l)) { l = part + l; part = ''; }
+      return [l];
+    }).join('\n');
+  };
   // 어른들이 보기 쉽게 코드와 가사를 음표보다 크게 적는다. t는 글자 크기 배율이다.
   const CHORD = 23, LYRIC = 21;
   // 영어 낱말 뒤에 띄어 쓸 자리를 남겨, 음표가 촘촘해도 낱말끼리 붙지 않게 한다.
   // 빈칸은 abcjs가 지우므로 폭이 같은 글자(ı)로 자리를 잡고, 그린 뒤에 빈칸으로 바꾼다
   const airy = abc => abc.split('\n').map(l => /^w:/.test(l) ? 'w:' + l.slice(2).replace(/([A-Za-z'’][,.!?;:"”)]*)(?=\s|$)/g, '$1\u0131') : l).join('\n');
+  // 줄 앞에서 시작하는 구간 표시는 음자리표 위의 빈자리에 직접 그려 높이를 늘리지 않는다
+  const HEADP = /^(\s*(?:\|?[|:]+\s*)?(?:\[\d[\d,.-]*\s*)?(?:\[[KLM]:[^\]]*\]\s*)*)\[P:([^\]]*)\]/;
+  const liftParts = abc => {
+    const at = {}; let n = -1; if (!abc.includes('[P:') || /\\\s*$/m.test(abc)) return { abc, at };
+    return { at, abc: abc.split('\n').map(l => { if (/^([A-Za-z]:|%)/.test(l)) return l; n++; return l.replace(HEADP, (_, a, p) => { at[n] = p; return a; }); }).join('\n') };
+  };
+  const NS = 'http://www.w3.org/2000/svg';
+  const drawParts = (svg, at, px) => {
+    const box = (x, y, w, h, before) => { const r = document.createElementNS(NS, 'rect'); for (const [k, v] of Object.entries({ x, y, width: w, height: h, fill: MARK, stroke: 'none' })) r.setAttribute(k, v); before.before(r); };
+    for (const t of svg.querySelectorAll('text.abcjs-part')) { const b = t.getBBox(); box(b.x - px(5), b.y - 1, b.width + px(10), b.height + 1, t); }
+    const S = [...svg.querySelectorAll('.abcjs-staff')].map(g => g.getBBox()).sort((a, b) => a.y - b.y);
+    for (const [n, name] of Object.entries(at)) {
+      const s = S[n]; if (!s) continue;
+      const t = document.createElementNS(NS, 'text'), f = px(name.length > 2 ? 17 : 23), h = px(27), y = s.y - h - 9;
+      for (const [k, v] of Object.entries({ x: s.x + px(6), y: y + h / 2 + f * .36, 'font-family': 'Arial', 'font-size': f, 'font-weight': 'bold', fill: INK, stroke: 'none' })) t.setAttribute(k, v);
+      t.textContent = name; svg.append(t); box(s.x, y, t.getBBox().width + px(12), h, t);
+    }
+  };
   const engrave = (abc, width, sep = 46, t = 1) => {
     const px = n => Math.round(n * t);
     const box = document.createElement('div');
     box.style.cssText = 'position:absolute;left:-9999px;top:0;width:' + width + 'px';
     document.body.append(box);
-    let tune = null;
+    let tune = null; const P = liftParts(clean(abc));
     try {
-      tune = ABCJS.renderAbc(box, airy(clean(abc)), {
+      tune = ABCJS.renderAbc(box, airy(P.abc), {
+        add_classes: true,
         staffwidth: width, paddingleft: 4, paddingright: 4, paddingtop: 6, paddingbottom: 6,
-        format: { stretchlast: true, staffsep: sep, gchordfont: `Arial ${px(CHORD)} bold`, vocalfont: `Arial ${px(LYRIC)} bold`, partsfont: `Arial ${px(18)} bold` }
+        format: { stretchlast: true, staffsep: sep, gchordfont: `Arial ${px(CHORD)} bold`, vocalfont: `Arial ${px(LYRIC)} bold`, partsfont: `Arial ${px(21)} bold` }
       })[0];
     } catch (e) { console.warn('engrave', e); }
     const svg = box.querySelector('svg');
     let out = null;
     if (svg) {
       const W = document.createTreeWalker(svg, NodeFilter.SHOW_TEXT); while (W.nextNode()) if (W.currentNode.data.includes('\u0131')) W.currentNode.data = W.currentNode.data.replace(/\u0131/g, '\u00a0');
+      drawParts(svg, P.at, px);
       const r = svg.getBoundingClientRect();
       const w = parseFloat(svg.getAttribute('width')) || r.width; let h = parseFloat(svg.getAttribute('height')) || r.height;
       // 위아래의 빈 곳을 잘라 그만큼 악보를 크게 그린다
-      const b = svg.getBBox(), y0 = Math.max(0, b.y - 2), y1 = Math.min(h, b.y + b.height + 3);
+      const b = svg.getBBox(), y0 = b.y - 2, y1 = Math.min(h, b.y + b.height + 3);
       if (y1 - y0 > 20) { h = y1 - y0; svg.setAttribute('viewBox', `0 ${y0} ${w} ${h}`); }
       svg.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
       svg.setAttribute('width', w); svg.setAttribute('height', h);
@@ -70,9 +99,9 @@ const Paper = (() => {
       else if (/^[A-Za-z]:/.test(l)) { if (lines.length) field += '[' + l.trim() + ']'; else head.push(l); }
       else { lines.push({ m: field + l.replace(/\\\s*$/, ''), w: [] }); field = ''; }
     }
-    const bars = []; let pre = '';
+    const bars = []; let pre = '', part = '';
     for (const l of lines) {
-      const own = []; let b = null; const open = () => b || (b = { pre, m: '', bar: '', n: 0, k: 0, w: [] }, pre = '', b);
+      const own = []; let b = null; const open = () => b || (b = { pre, part, m: '', bar: '', n: 0, k: 0, w: [] }, pre = part = '', b);
       for (const t of l.m.matchAll(TOK)) {
         const s = t[0];
         if (t[1]) {
@@ -82,6 +111,7 @@ const Paper = (() => {
           if (t[2]) pre += '[' + t[2] + ' ';
           continue;
         }
+        if (/^\[P:/.test(s)) { const p = s.slice(3, -1).trim(); if (b) b.part ||= p; else part = p; continue; }
         if (!b && !s.trim()) continue;
         open().m += s;
         if (/^(\[[^\]:]*\]|[\^_=]*[A-Ga-g])/.test(s)) b.n++;
@@ -103,7 +133,7 @@ const Paper = (() => {
     return bars.length > 1 ? { head, bars, lines: lines.length } : null;
   };
   const barLine = part => {
-    const out = [part.map(b => b.pre + b.m.trim() + ' ' + b.bar).join(' ')], vs = Math.max(...part.map(b => b.w.length));
+    const out = [part.map(b => b.pre + (b.part ? `[P:${b.part}]` : '') + b.m.trim() + ' ' + b.bar).join(' ')], vs = Math.max(...part.map(b => b.w.length));
     for (let v = 0; v < vs; v++) if (part.some(b => b.w[v])) out.push('w: ' + part.map(b => b.w[v] || Array(b.n).fill('*').join(' ')).filter(Boolean).join(' '));
     return out;
   };
@@ -111,14 +141,49 @@ const Paper = (() => {
   const FIELD = /\[([KLM]):[^\]]*\]/g;
   const pickBars = (abc, cut) => {
     const T = cut?.keep?.length ? barsOf(abc || '') : null; if (!T || T.bars.length !== cut.n) return abc;
-    const on = new Set(cut.keep), out = [...T.head], per = T.bars.length / T.lines / 2; let row = [], held = {};
+    const on = new Set(cut.keep), out = [...T.head], per = T.bars.length / T.lines / 2; let row = [], held = {}, part = '';
     T.bars.forEach((b, i) => {
-      if (on.has(i)) { const f = Object.values(held).join(''); held = {}; row.push(f ? { ...b, m: f + b.m } : b); }
-      else for (const m of b.m.matchAll(FIELD)) held[m[1]] = m[0];
+      if (on.has(i)) { const f = Object.values(held).join(''); held = {}; row.push({ ...b, m: f + b.m, part: b.part || part }); part = ''; }
+      else if (part = b.part || part, true) for (const m of b.m.matchAll(FIELD)) held[m[1]] = m[0];
       if (b.brk && row.length >= per) { out.push(...barLine(row)); row = []; }
     });
     if (row.length) out.push(...barLine(row));
     return out.length > T.head.length ? out.join('\n') : abc;
+  };
+  // 마디마다 붙은 구간 이름 { 마디 번호: 이름 }
+  const partsOf = abc => Object.fromEntries((barsOf(abc || '')?.bars || []).flatMap((b, i) => b.part ? [[i, b.part]] : []));
+  // 구간 이름을 악보 글(ABC)에 적어 넣는다. 다른 글자는 건드리지 않는다.
+  const setParts = (abc, at) => {
+    const T = barsOf(abc || ''); if (!T) return abc;
+    const spots = []; let body = false;
+    const L = abc.split('\n').filter(l => { if (/^K:/.test(l)) body = true; return !(body && /^P:/.test(l)); }).map((l, y) => {
+      if (/^([A-Za-z]:|%)/.test(l) || !l.trim()) return l;
+      l = l.replace(/\[P:[^\]]*\]/g, ''); let from = -1;
+      const end = () => { if (from >= 0) spots.push([y, from]); from = -1; };
+      for (const t of l.replace(/\\\s*$/, '').matchAll(TOK)) { if (t[1]) end(); else if (from < 0 && t[0].trim()) from = t.index; }
+      end(); return l;
+    });
+    if (spots.length !== T.bars.length) return null;
+    for (let i = spots.length - 1; i >= 0; i--) if (at[i]) { const [y, x] = spots[i]; L[y] = L[y].slice(0, x) + `[P:${at[i]}]` + L[y].slice(x); }
+    return L.join('\n');
+  };
+  // 코드+가사의 "# A" 구간 첫 가사를 오선보 가사에서 찾아 구간이 시작하는 마디를 짐작한다
+  const guessParts = (abc, chart) => {
+    const T = barsOf(abc || ''), at = {}; if (!T) return at;
+    const norm = s => s.replace(/[^0-9A-Za-z가-힣]/g, '').toLowerCase(), V = [];
+    for (let v = 0, max = Math.max(...T.bars.map(b => b.w.length)); v < max; v++) { let s = ''; const bar = []; T.bars.forEach((b, i) => { for (const c of norm((b.w[v] || '').replace(/^\s*\d+\.~?/, ''))) { s += c; bar.push(i); } }); V.push({ s, bar, pos: 0 }); }
+    const secs = []; for (const l of (chart || '').split('\n')) { const h = /^#+\s*([^\s,]+)/.exec(l); if (h) secs.push({ t: h[1], s: '' }); else if (secs.length) secs[secs.length - 1].s += norm(l.replace(/\[[^\]]*\]/g, '')); }
+    for (const { t, s } of secs) {
+      let hit = null;
+      for (const n of [10, 7, 5, 4]) { if (s.length < Math.min(n, 4) || hit) continue; const key = s.slice(0, n); for (const v of V) { let p = v.s.indexOf(key, v.pos); if (p < 0) p = v.s.indexOf(key); if (p >= 0) { hit = [v, p]; break; } } }
+      if (!hit) continue;
+      const [v, p] = hit; let i = v.bar[p], a = p, z = p; v.pos = p + 1;
+      while (v.bar[a - 1] === i) a--; while (v.bar[z + 1] === i) z++;
+      if (p - a >= z - p + 1 && i + 1 < T.bars.length) i++; // 못갖춘마디로 들어가면 다음 마디에 붙인다
+      at[i] ||= t.slice(0, 8);
+    }
+    const first = Math.min(...Object.keys(at)); if (/^intro/i.test(secs[0]?.t) && !secs[0].s && first >= 2 && first < 1e9) at[0] = 'Intro';
+    return at;
   };
   // 자르기 화면용. 보표를 한 단씩 그리고 마디마다 가로 자리를 0~1로 알려 준다.
   const strips = (abc, width = 760) => {
@@ -204,7 +269,7 @@ const Paper = (() => {
     const B = T.bars, N = B.length, sum = [0]; B.forEach((b, i) => sum.push(sum[i] + b.k + 1.5 + (b.m.match(/"/g) || []).length * .3));
     const avg = sum[N] / n, best = Array.from({ length: n + 1 }, () => Array(N + 1).fill(1e9)), from = best.map(r => r.slice()); best[0][0] = 0;
     for (let r = 1; r <= n; r++) for (let j = r; j <= N; j++) for (let i = r - 1; i < j; i++) {
-      const d = (sum[j] - sum[i]) / avg - 1, v = best[r - 1][i] + (d > 0 ? d * d * 3 : d * d * (j === N ? .5 : 1)) - (B[j - 1].brk ? .12 : 0);
+      const d = (sum[j] - sum[i]) / avg - 1, v = best[r - 1][i] + (d > 0 ? d * d * 3 : d * d * (j === N ? .5 : 1)) - (B[j - 1].brk ? .12 : 0) - (i && B[i].part ? .3 : 0);
       if (v < best[r][j]) { best[r][j] = v; from[r][j] = i; }
     }
     const cuts = []; for (let r = n, j = N; r > 0; r--) { cuts.unshift([from[r][j], j]); j = from[r][j]; }
@@ -346,6 +411,13 @@ const Paper = (() => {
   const IG = 10, shape = im => ({ A: im.reduce((t, g) => t + g.width / g.height, 0), ig: IG * Math.max(0, im.length - 1) });
   const imgFit = (u, w, bh) => { const h = Math.min(bh, Math.max(10, w - u.ig) / (u.A * u.st)) * u.iz; return { w: u.A * u.st * h + u.ig, h }; };
 
+  // 원본 사진 위의 구간 표시. x, y는 표시의 가운데이고 사진 안의 0~1이다.
+  const drawTag = (c, t, x, y, k) => {
+    font(c, 24 * k, 1); const w = c.measureText(t).width + 14 * k, h = 31 * k;
+    c.fillStyle = MARK; c.fillRect(x - w / 2, y - h / 2, w, h); c.strokeStyle = INK; c.lineWidth = 1; c.strokeRect(x - w / 2, y - h / 2, w, h);
+    text(c, t, x, y + 8.5 * k, 24 * k, { b: 1, a: 'center' });
+  };
+
   const drawSong = async (c, it, n, x, y, w, h) => {
     const T = it.t || 1, k = Math.max(1, Math.min(1.4, w / 520)) * Math.max(.7, Math.min(1, h / 360)) * (1 + (T - 1) * .4), warn = [];
     c.fillStyle = WINE; c.fillRect(x, y, 34 * k, 34 * k);
@@ -392,7 +464,7 @@ const Paper = (() => {
       const im = it.imgs || [];
       if (im.length) {
         const f = imgFit(it, w, bh); let gx = x + (w - f.w) / 2;
-        for (const g of im) { const gw = g.width / g.height * it.st * f.h; c.drawImage(g, gx, cy, gw, f.h); gx += gw + IG; }
+        im.forEach((g, i) => { const gw = g.width / g.height * it.st * f.h; c.drawImage(g, gx, cy, gw, f.h); for (const p of it.tags?.[i] || []) drawTag(c, p.t, gx + p.x * gw, cy + p.y * f.h, k); gx += gw + IG; });
         end = cy + f.h;
         if (it.key !== it.song.key) warn.push('원본 사진은 ' + it.song.key + ' 키 그대로입니다. 바뀐 키는 오선보에서 보입니다');
       } else empty('원본 악보 이미지가 없습니다.');
@@ -474,7 +546,7 @@ const Paper = (() => {
     const per = page(ct).per, pages = [];
     const units = [];
     items.forEach((it, i) => {
-      if (per === 1 && it.view === 'image' && it.imgs?.length > 1) it.imgs.forEach((g, j) => units.push({ ...it, n: i + 1, imgs: [g], join: it.join && !j }));
+      if (per === 1 && it.view === 'image' && it.imgs?.length > 1) it.imgs.forEach((g, j) => units.push({ ...it, n: i + 1, imgs: [g], tags: [it.tags?.[j]], join: it.join && !j }));
       else units.push({ ...it, n: i + 1 });
     });
     for (const u of units) if (u.view === 'image' && u.imgs?.length) Object.assign(u, shape(u.imgs));
@@ -492,5 +564,5 @@ const Paper = (() => {
     }
     return { pages, L, units };
   };
-  return { MM, page, colsOf, widthsOf, split, columns, place, imgFit, barsOf, rows, verses, pickVerses, chartVerses, pickLines, pickBars, strips, render, checkBars, engrave, loadImg, dateText };
+  return { MM, page, colsOf, widthsOf, split, columns, place, imgFit, barsOf, rows, verses, pickVerses, chartVerses, pickLines, pickBars, strips, partsOf, setParts, guessParts, render, checkBars, engrave, loadImg, dateText };
 })();
