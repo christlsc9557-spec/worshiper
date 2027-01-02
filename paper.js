@@ -325,7 +325,7 @@ const Paper = (() => {
   const least = (abc, t) => { const k = t + '|' + abc; if (!sizeCache.has(k)) { if (sizeCache.size > 3000) sizeCache.clear(); const { out } = engrave(abc, 120, 46, t); sizeCache.set(k, out && { abc, min: out.w * 1.03, h: out.h }); } return sizeCache.get(k); };
   // 칸의 가로와 세로에 맞춰 줄 수와 글자 배율을 함께 고른다. 코드와 가사가 종이에 가장 크게 찍히는 조합을 쓴다.
   // z는 악보 전체의 배율, g는 음표에 견준 글자 배율이라 종이의 글자 크기는 z * g에 비례한다.
-  const GROW = [1, 1.15, 1.3, 1.5, 1.7, 1.9], THIN = .42; // 오선이 THIN보다 작아지면 음표를 읽기 어려워 점수를 깎는다
+  const GROW = [1, 1.12, 1.25, 1.4], THIN = .55; // 오선이 THIN보다 작아지면 음표를 읽기 어려워 점수를 깎는다
   const fitStaff = async (abc, w, bh, size, fill, t = 1) => {
     const src = clean(abc), T = barsOf(abc), first = least(src, t); if (!first) return null;
     const want = fill ? 2 * Math.max(1, size) : 1.15 * size, cap = (fill ? 1.7 : 1.35) * Math.max(fill ? 1 : 0, size) * t;
@@ -471,14 +471,14 @@ const Paper = (() => {
     if (orig) text(c, orig, x + w - kw - 8 * k, y + 24 * k, 15 * k, { a: 'right', c: SOFT });
     const room = w - 44 * k - kw - (orig ? 82 * k : 14), tw = text(c, it.song.title || '제목 없음', x + 44 * k, y + 26 * k, 27 * k, { b: 1, min: 17 * k, max: room });
     let cy = y + 42 * k;
-    // 작곡과 빠르기는 제목이나 송폼 옆의 빈자리에 적고, 자리가 없을 때만 한 줄을 쓴다
-    let side = '', artist = it.song.artist || '', beat = [it.song.bpm && '♩=' + it.song.bpm, it.song.meter].filter(Boolean).join('  ');
-    font(c, 15 * k); const aw = c.measureText(artist).width, bw = c.measureText(beat).width;
-    let used = tw; if (artist && used + aw + 14 * k <= room) { text(c, artist, x + 44 * k + used + 12 * k, y + 25 * k, 15 * k, { c: SOFT }); used += aw + 12 * k; artist = ''; }
+    // 빠르기는 제목이나 송폼 옆의 빈자리에 적고, 자리가 없을 때만 한 줄을 쓴다
+    let side = '', beat = [it.song.bpm && '♩=' + it.song.bpm, it.song.meter].filter(Boolean).join('  ');
+    font(c, 15 * k); const bw = c.measureText(beat).width;
+    const used = tw;
     font(c, 20 * k, 1); const fw = it.form.reduce((t, f) => t + c.measureText(f).width + 16 * k, 0);
     if (beat && it.form.length && fw + bw + 6 * k <= w) { side = beat; beat = ''; }
     else if (beat && used + bw + 14 * k <= room) { text(c, beat, x + 44 * k + used + 12 * k, y + 25 * k, 15 * k, { c: SOFT }); beat = ''; }
-    const meta = [artist, beat].filter(Boolean).join('   '), memo = (it.note || '').split('\n')[0];
+    const meta = beat, memo = (it.note || '').split('\n')[0];
     // 송폼이 없으면 곡 메모 옆에 붙인다
     font(c, 18 * k, 1); const nw = c.measureText(memo).width; font(c, 15 * k);
     if (meta && memo && !it.form.length && nw + c.measureText(meta).width + 14 * k <= w) text(c, meta, x + w, cy + 17 * k, 15 * k, { a: 'right', c: SOFT });
