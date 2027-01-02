@@ -356,7 +356,7 @@ const item = (id, key) => { const s = S.songs[id]; return { id: uid(), song: id,
 const settle = c => {
   if (!c?.page || c.page.mv || !Array.isArray(c.items)) return false;
   c.page = { ...Paper.page(c), mv: 1 };
-  for (const part of Paper.split(c.items, c.page.per)) for (const col of Paper.columns(part, c.page.per, Paper.colsOf(c.page))) {
+  for (const part of Paper.split(c.items, c.page)) for (const col of Paper.columns(part, c.page.per, Paper.colsOf(c.page))) {
     const sum = col.reduce((t, i) => t + (i.tall || 0), 0);
     if (col.length && sum < 99 && col.every(i => i.tall && i.view !== 'image')) for (const i of col) i.tall = r1(i.tall / sum);
   }
@@ -432,16 +432,16 @@ const paint = async () => {
 /* 미리보기에서 단과 곡의 크기를 끌어서 조절 */
 let drag = null;
 const pc = v => (v * 100).toFixed(3) + '%', r1 = v => Math.round(v * 1000) / 10, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-const custom = () => !!ct().page?.widths || ct().items.some(it => it.tall || it.st || it.pz);
+const custom = () => !!ct().page?.widths || !!Object.keys(ct().page?.wide || {}).length || ct().items.some(it => it.tall || it.st || it.pz);
 // 저장된 크기와 단으로 고친 곡 목록. 다시 그리기 전에도 배치를 계산할 수 있다.
 const live = () => pages.units.filter(u => ct().items[u.n - 1]?.id === u.id).map(u => ({ ...u, ...put(ct().items[u.n - 1]), join: ct().items[u.n - 1].join && u.join !== false }));
 const boxOf = b => b.u.A ? Paper.imgFit(b.u, b.w, Math.max(20, b.h - b.u.top)) : null, mm = v => Math.round(v / Paper.MM);
 // 크기를 정한 뒤의 배치를 다시 계산해 손잡이와 테두리를 옮긴다
 const spot = (sh, n) => {
-  const c = ct(), G = Paper.place(c, live()), B = G.sheets[n] || [], L = G.L;
+  const c = ct(), G = Paper.place(c, live()), B = G.sheets[n] || [], L = G.L, { ws, all } = G.side[n] || G.side[0];
   for (const e of sh.querySelectorAll('[data-q]')) {
-    const q = +e.dataset.q; let x = L.m; for (let i = 0; i <= q; i++) x += G.all * G.ws[i] + G.g;
-    Object.assign(e.style, { left: pc((x - G.g / 2) / L.w), top: pc(G.top / L.h), height: pc(G.H / L.h) }); e.setAttribute('aria-valuenow', Math.round(G.ws[q] * 100));
+    const q = +e.dataset.q; let x = L.m; for (let i = 0; i <= q; i++) x += all * ws[i] + G.g;
+    Object.assign(e.style, { left: pc((x - G.g / 2) / L.w), top: pc(G.top / L.h), height: pc(G.H / L.h) }); e.setAttribute('aria-valuenow', Math.round(ws[q] * 100));
   }
   for (const e of sh.querySelectorAll('[data-n]')) {
     const b = B.find(b => b.u.n === +e.dataset.n); if (!b) continue;
@@ -456,14 +456,16 @@ const spot = (sh, n) => {
 const grips = (sh, n) => {
   const G = Paper.place(ct(), live()), B = G.sheets[n] || [];
   sh.insertAdjacentHTML('beforeend', B.map(b => `<i class="cell" data-n="${b.u.n}"></i>`).join('')
-    + G.ws.slice(1).map((_, q) => `<button class="grip gw" id="gw-${n}-${q}" data-q="${q}" role="separator" aria-orientation="vertical" aria-label="${q + 1}단과 ${q + 2}단의 가로 크기" title="좌우로 끌면 단의 가로가 바뀝니다"><b>↔</b></button>`).join('')
+    + (G.side[n] || G.side[0]).ws.slice(1).map((_, q) => `<button class="grip gw" id="gw-${n}-${q}" data-q="${q}" role="separator" aria-orientation="vertical" aria-label="${q + 1}단과 ${q + 2}단의 가로 크기" title="좌우로 끌면 단의 가로가 바뀝니다"><b>↔</b></button>`).join('')
     + B.map(b => `<button class="grip gh" id="gh-${n}-${b.u.n}" data-n="${b.u.n}" role="separator" aria-orientation="horizontal" aria-label="${esc(b.u.song.title)} 세로 크기" title="위아래로 끌면 이 곡의 세로가 바뀝니다"><b>↕</b></button>`).join('')
     + B.filter(b => b.u.A).map(b => `<button class="grip gi" id="gi-${n}-${b.u.n}" data-n="${b.u.n}" data-k="w" role="separator" aria-orientation="vertical" aria-label="${esc(b.u.song.title)} 원본 악보 가로 길이" title="좌우로 끌면 악보의 가로만 바뀝니다"><b>↔</b></button><button class="grip gi gc" id="gc-${n}-${b.u.n}" data-n="${b.u.n}" data-k="c" role="separator" aria-label="${esc(b.u.song.title)} 원본 악보 전체 크기" title="끌면 비율을 지키며 커지고 작아집니다"><b>⤡</b></button>`).join('') + '<output class="tip" hidden></output>');
   spot(sh, n);
 };
-const setWidth = (q, v) => { // q단과 다음 단이 폭을 주고받는다
-  const p = Paper.page(ct()), w = Paper.widthsOf(p), two = w[q] + w[q + 1], lo = Math.min(.15, two / 2); w[q] = clamp(v, lo, two - lo); w[q + 1] = two - w[q];
-  ct().page = { ...p, widths: w.map(r1) };
+// 단 수가 기본과 같은 쪽은 단의 가로를 함께 쓰고, 다른 쪽은 그 쪽에만 저장한다
+const putWidths = (p, n, w) => { ct().page = Paper.colsOf(Paper.sheetOf(p, n)) === Paper.colsOf(p) ? { ...p, widths: w } : { ...p, wide: { ...p.wide, [n]: w } }; };
+const setWidth = (n, q, v) => { // q단과 다음 단이 폭을 주고받는다
+  const p = Paper.page(ct()), w = Paper.widthsOf(Paper.sheetOf(p, n)), two = w[q] + w[q + 1], lo = Math.min(.15, two / 2); w[q] = clamp(v, lo, two - lo); w[q + 1] = two - w[q];
+  putWidths(p, n, w.map(r1));
 };
 const setTall = (n, v) => { // 위 곡은 그대로 두고, 아래 곡들이 남은 세로를 나눈다
   const c = ct(), G = Paper.place(c, live()), B = G.sheets.find(s => s.some(b => b.u.n === n)); if (!B) return;
@@ -490,7 +492,7 @@ $('#pages').addEventListener('pointerdown', e => {
   const sh = g.parentElement, n = +g.id.split('-')[1], G = spot(sh, n), r = sh.getBoundingClientRect(), k = G.L.w / r.width;
   const isW = g.dataset.q !== undefined, b = !isW && G.sheets[n].find(b => b.u.n === +g.dataset.n);
   const im = b && boxOf(b);
-  drag = { im, kind: g.dataset.k, g, sh, n: b ? b.u.n : 0, page: n, isW, q: +g.dataset.q, k, x: e.clientX, y: e.clientY, from: isW ? G.ws[+g.dataset.q] : b.h * (b.u.fill ? 1 : b.u.end || 1) / b.free, unit: isW ? G.all : b.free, old: clone({ page: ct().page || null, items: ct().items }), moved: false };
+  drag = { im, kind: g.dataset.k, g, sh, n: b ? b.u.n : 0, page: n, isW, q: +g.dataset.q, k, x: e.clientX, y: e.clientY, from: isW ? G.side[n].ws[+g.dataset.q] : b.h * (b.u.fill ? 1 : b.u.end || 1) / b.free, unit: isW ? G.side[n].all : b.free, old: clone({ page: ct().page || null, items: ct().items }), moved: false };
 });
 $('#pages').addEventListener('pointermove', e => {
   const d = drag; if (!d) return; const m = (d.isW ? e.clientX - d.x : e.clientY - d.y);
@@ -498,9 +500,9 @@ $('#pages').addEventListener('pointermove', e => {
   d.moved = true; d.sh.classList.add('moving');
   if (!d.isW) restore(clone(d.old));
   if (d.im) { const dx = 2 * (e.clientX - d.x) * d.k, dy = (e.clientY - d.y) * d.k; if (d.kind === 'w') setImg(d.n, d.im.w + dx); else if (d.kind === 'c') setImg(d.n, d.im.w + (Math.abs(dx) > Math.abs(dy * d.im.w / d.im.h) ? dx : dy * d.im.w / d.im.h), null, true); else setImg(d.n, null, d.im.h + dy); }
-  else if (d.isW) setWidth(d.q, d.from + m * d.k / d.unit); else setTall(d.n, d.from + m * d.k / d.unit);
+  else if (d.isW) setWidth(d.page, d.q, d.from + m * d.k / d.unit); else setTall(d.n, d.from + m * d.k / d.unit);
   const G = spot(d.sh, d.page), tip = d.sh.querySelector('.tip'); tip.hidden = false;
-  if (d.isW) { tip.textContent = `${d.q + 1}단 ${Math.round(G.ws[d.q] * 100)}% / ${d.q + 2}단 ${Math.round(G.ws[d.q + 1] * 100)}%`; tip.style.left = d.g.style.left; tip.style.top = '40%'; }
+  if (d.isW) { tip.textContent = `${d.q + 1}단 ${Math.round(G.side[d.page].ws[d.q] * 100)}% / ${d.q + 2}단 ${Math.round(G.side[d.page].ws[d.q + 1] * 100)}%`; tip.style.left = d.g.style.left; tip.style.top = '40%'; }
   else { const b = G.sheets[d.page].find(b => b.u.n === d.n); const im = boxOf(b); tip.textContent = im ? `가로 ${mm(im.w)}mm, 세로 ${mm(im.h)}mm` : `세로 ${Math.round(b.share * 100)}%`; tip.style.left = pc((b.x + b.w / 2) / G.L.w); tip.style.top = d.kind === 'w' ? pc((b.y + b.u.top + im.h / 2) / G.L.h) : d.g.style.top; }
 });
 const restore = o => { const c = ct(); if (o.page) c.page = o.page; else delete c.page; c.items = o.items; };
@@ -515,21 +517,22 @@ $('#pages').addEventListener('keydown', e => {
   if (e.key === 'Escape' && drag) { drop(true); return; }
   const v = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key]; if (!v || drag) return; e.preventDefault();
   const sh = g.parentElement, n = +g.id.split('-')[1], G = spot(sh, n);
-  if (g.dataset.q !== undefined) setWidth(+g.dataset.q, G.ws[+g.dataset.q] + v * .02);
+  if (g.dataset.q !== undefined) setWidth(n, +g.dataset.q, G.side[n].ws[+g.dataset.q] + v * .02);
   else if (G.sheets[n].find(b => b.u.n === +g.dataset.n)?.u.A) { const N = +g.dataset.n, im = boxOf(cellOf(N)); if (g.dataset.k) setImg(N, im.w + v * 12, null, g.dataset.k === 'c'); else setImg(N, null, im.h + v * 12); }
   else { const b = G.sheets[n].find(b => b.u.n === +g.dataset.n); setTall(b.u.n, b.share * (b.u.fill ? 1 : b.u.end || 1) + v * .03); }
   spot(sh, n); touch();
 });
 $('#fitreset').onclick = () => {
-  const old = clone({ page: ct().page || null, items: ct().items }), c = ct(); delete c.page?.widths; for (const it of c.items) for (const k of ['tall', 'fill', 'st', 'pz']) delete it[k];
+  const old = clone({ page: ct().page || null, items: ct().items }), c = ct(); delete c.page?.widths; delete c.page?.wide; for (const it of c.items) for (const k of ['tall', 'fill', 'st', 'pz']) delete it[k];
   touch(); drawPaper(); toast('가로와 세로를 자동으로 되돌렸습니다.', () => { restore(old); touch(); all(); });
 };
 
 /* 들어갈 단 */
 let addCol = 0;
-const nCols = () => Paper.colsOf(Paper.page(ct()));
-const colSeg = (a, v, id) => `<div class="seg" role="group" aria-labelledby="${id}">${['자동', ...Array.from({ length: nCols() }, (_, i) => i + 1 + '단')].map((t, i) => `<button type="button" data-a="${a}" data-v="${i}" aria-pressed="${(v > nCols() ? 0 : v || 0) === i}">${t}</button>`).join('')}</div>`;
-const rowsOf = () => Paper.split(ct().items, Paper.page(ct()).per);
+const rowsOf = () => Paper.split(ct().items, Paper.page(ct()));
+// 그 곡이 있는 쪽(곡을 주지 않으면 마지막 쪽)의 단 수
+const nCols = it => { const R = rowsOf(), i = it ? R.findIndex(r => r.includes(it)) : R.length - 1; return Paper.colsOf(Paper.sheetOf(Paper.page(ct()), Math.max(0, i))); };
+const colSeg = (a, v, id, N = nCols()) => `<div class="seg" role="group" aria-labelledby="${id}">${['자동', ...Array.from({ length: N }, (_, i) => i + 1 + '단')].map((t, i) => `<button type="button" data-a="${a}" data-v="${i}" aria-pressed="${(v > N ? 0 : v || 0) === i}">${t}</button>`).join('')}</div>`;
 // 단을 옮기면 떠난 단과 들어간 단의 세로는 다시 자동으로 나눈다
 const setCol = (i, v) => {
   const c = ct(), mates = () => { if (!pages.units) return []; const S2 = Paper.place(c, live()).sheets, s = S2.find(s => s.some(b => b.u.n === i + 1)), q = s?.find(b => b.u.n === i + 1).q; return (s || []).filter(b => b.q === q).map(b => b.u.n - 1); };
@@ -539,7 +542,7 @@ const setCol = (i, v) => {
 const setJoin = i => { const it = ct().items[i]; if (it.join) delete it.join; else it.join = true; };
 const colBox = (it, i, p) => {
   const first = i > 0 && rowsOf().some(r => r[0] === it);
-  return `${nCols() > 1 ? `<div><p class="hint" id="${p}c-${it.id}">들어갈 단</p>${colSeg('col', it.col, p + 'c-' + it.id)}</div>` : ''}${i > 0 && (first || it.join) ? `<button type="button" data-a="join" aria-pressed="${!!it.join}">${it.join ? '다음 장으로 다시 보내기' : '앞 장에 함께 넣기'}</button>` : ''}`;
+  const N = nCols(it); return `${N > 1 ? `<div><p class="hint" id="${p}c-${it.id}">들어갈 단</p>${colSeg('col', it.col, p + 'c-' + it.id, N)}</div>` : ''}${i > 0 && (first || it.join) ? `<button type="button" data-a="join" aria-pressed="${!!it.join}">${it.join ? '다음 장으로 다시 보내기' : '앞 장에 함께 넣기'}</button>` : ''}`;
 };
 // 지금 보이는 악보에 맞는 자르기: 오선보는 마디, 코드+가사는 줄, 원본은 사진
 const cutKind = it => { const s = S.songs[it.song] || {}; return it.view === 'staff' && s.abc?.trim() ? 'bars' : it.view === 'chart' && s.chart?.trim() ? 'lines' : s.images?.length ? 'image' : ''; };
@@ -589,12 +592,13 @@ const drawList = () => {
 const seg = (k, v, l) => `<div class="seg" role="group">${l.map(([a, b]) => `<button data-p="${k}" data-v="${a}" aria-pressed="${String(v) === String(a)}">${b}</button>`).join('')}</div>`;
 const range = (id, attr, label, v, lo, hi, st, unit) => `<label class="rng" for="${id}"><span>${label}</span><output>${v}${unit}</output><input id="${id}" ${attr} type="range" min="${lo}" max="${hi}" step="${st}" value="${v}" data-u="${unit}"></label>`;
 const drawPaper = () => {
-  const c = ct(), p = Paper.page(c), ws = Paper.widthsOf(p), B = pages.units ? Paper.place(c, live()).sheets.flat() : [];
+  const c = ct(), p = Paper.page(c), R = rowsOf(), base = Paper.colsOf(p), sides = R.map((_, n) => ({ n, ws: Paper.widthsOf(Paper.sheetOf(p, n)) })), B = pages.units ? Paper.place(c, live()).sheets.flat() : [];
   const sizes = (it, i) => { const b = B.find(b => b.u.n === i + 1), im = b && boxOf(b); return im && it.view === 'image' ? range('iw-' + it.id, 'data-m="w"', '악보 가로', mm(im.w), 15, mm(b.w), 1, 'mm') + range('ih-' + it.id, 'data-m="h"', '악보 세로', mm(im.h), 10, Math.max(mm(im.h), mm(b.free - b.u.top)), 1, 'mm') : range('t-' + it.id, 'data-t="1"', '세로 크기', Math.round(it.tall || (b?.share || 1) * 100), 10, 100, 1, '%') + (it.view === 'image' ? '' : range('s-' + it.id, 'data-s="size"', '음표 크기', it.size || 100, 60, 160, 5, '%')); };
   $('#paper').innerHTML = `<div id="mini"></div>
   <div class="pre">${PRESETS.map(([a, l, n, t, k], i) => `<button data-pre="${i}" aria-pressed="${p.paper === a && !!p.land === !!l && p.per === n && Paper.colsOf(p) === Paper.colsOf({ ...p, cols: k || 0 })}">${t}</button>`).join('')}</div>
   <div class="g2"><div><p class="hint">용지</p>${seg('paper', p.paper, [['A4', 'A4'], ['A3', 'A3']])}</div><div><p class="hint">방향</p>${seg('land', p.land ? 1 : 0, [[0, '세로'], [1, '가로']])}</div></div>
-  <div><p class="hint">한 장에 넣을 곡 수</p>${seg('per', p.per, [1, 2, 3, 4, 5, 6].map(n => [n, n]))}</div>
+  <div><p class="hint">한 장에 넣을 곡 수 (모든 쪽)</p>${seg('per', p.per, [1, 2, 3, 4, 5, 6].map(n => [n, n]))}</div>
+  ${c.items.length > 1 ? `<div class="each"><p class="hint">쪽마다 곡 수를 다르게</p>${R.map((r, n) => { const at = c.items.indexOf(r[0]) + 1; return `<div><span>${n + 1}쪽<small>${r.length > 1 ? at + '~' + (at + r.length - 1) : at}번 곡</small></span><div class="seg" role="group" aria-label="${n + 1}쪽에 넣을 곡 수">${[1, 2, 3, 4, 5, 6].map(v => `<button data-each="${n}" data-v="${v}" aria-pressed="${Paper.capOf(p, n) === v}">${v}</button>`).join('')}</div></div>`; }).join('')}${p.each?.some(Boolean) ? '<button id="p-same" class="link">모든 쪽을 같게</button>' : ''}</div>` : ''}
   <div><p class="hint">세로 단 수</p>${seg('cols', p.cols, [[0, '자동'], [1, '1단'], [2, '2단'], [3, '3단']])}</div>
   ${range('p-size', 'data-r="size"', '전체 음표 크기', p.size, 60, 160, 5, '%')}
   ${range('p-type', 'data-r="text"', '글자 크기 (제목, 송폼, 코드, 가사)', p.text, 70, 150, 5, '%')}
@@ -602,7 +606,7 @@ const drawPaper = () => {
   <p class="hint">인쇄 창에서 배율을 '실제 크기'나 100%로 고르세요. '용지에 맞춤'으로 인쇄하면 여백이 더 생깁니다. 가장자리가 잘리면 여백을 조금 늘리세요.</p>
   ${range('p-gap', 'data-r="gap"', '곡 사이 간격', p.gap, 2, 25, 1, 'mm')}
   <label class="check"><input id="f-cover" data-f="cover" type="checkbox"${c.cover ? ' checked' : ''}>첫 장에 순서표 넣기</label>
-  ${ws.length > 1 ? '<h2>단마다 가로 크기</h2>' + ws.map((w, q) => range('w-' + q, `data-w="${q}"`, (q + 1) + '단 가로', Math.round(w * 100), 15, 100 - 15 * (ws.length - 1), 1, '%')).join('') : ''}
+  ${(G => G.length ? '<h2>단마다 가로 크기</h2>' + G.map(({ n, ws }) => ws.map((w, q) => range('w-' + n + '-' + q, `data-w="${q}" data-sh="${n}"`, (sides.some(s => s.ws.length !== base) ? (ws.length === base ? sides.filter(s => s.ws.length === base).map(s => s.n + 1).join(', ') : n + 1) + '쪽 ' : '') + (q + 1) + '단 가로', Math.round(w * 100), 15, 100 - 15 * (ws.length - 1), 1, '%')).join('')).join('') : '')((sides.length ? sides : [{ n: 0, ws: Paper.widthsOf(p) }]).filter((s, i, L) => s.ws.length > 1 && (s.ws.length !== base || L.findIndex(x => x.ws.length === base) === i)))}
   <h2>곡마다 조절</h2>
   ${c.items.map((it, i) => `<fieldset data-i="${i}"><legend>${i + 1}. ${esc(S.songs[it.song]?.title || '제목 없음')}</legend>${sizes(it, i)}<div class="stack">${colBox(it, i, 'p')}<div class="acts">${shapeBtns(it)}</div></div></fieldset>`).join('') || '<p class="hint">곡을 추가하면 여기서 곡마다 조절할 수 있습니다.</p>'}
   <button id="p-reset">크기와 여백 처음으로</button>`;
@@ -617,18 +621,27 @@ const drawMini = () => {
 };
 const setPage = o => {
   const c = ct(), a = Paper.page(c), b = { ...a, ...o };
-  if (a.per !== b.per || Paper.colsOf(a) !== Paper.colsOf(b)) { delete b.widths; for (const it of c.items) { delete it.tall; delete it.fill; } }
+  if (o.per) delete b.each;
+  if (a.per !== b.per || a.cols !== b.cols || a.land !== b.land || Paper.colsOf(a) !== Paper.colsOf(b) || (o.per && a.each)) { delete b.widths; delete b.wide; for (const it of c.items) { delete it.tall; delete it.fill; } }
   c.page = b; drawList(); touch();
 };
 // 한 단의 가로를 정하면 나머지 단이 남은 폭을 비율대로 나눈다
-const oneWidth = (q, v) => { const p = Paper.page(ct()), w = Paper.widthsOf(p), rest = 1 - w[q]; ct().page = { ...p, widths: w.map((x, i) => r1(i === q ? v : x / rest * (1 - v))) }; };
+// n쪽에 넣을 곡 수만 바꾼다. 그 쪽부터는 곡이 옮겨 가므로 곡의 세로와 '앞 장에 함께 넣기'를 풀고 다시 나눈다
+const setEach = (n, v) => {
+  const c = ct(), p = Paper.page(c), each = Array.from({ length: Math.max(n + 1, p.each?.length || 0) }, (_, i) => p.each?.[i] || 0);
+  for (const it of rowsOf().slice(n).flat()) { delete it.tall; delete it.fill; delete it.join; }
+  each[n] = v === p.per ? 0 : v; while (each.length && !each[each.length - 1]) each.pop();
+  const b = { ...p, each, wide: Object.fromEntries(Object.entries(p.wide || {}).filter(([i]) => +i < n)) }; if (!each.length) delete b.each; if (!Object.keys(b.wide).length) delete b.wide;
+  c.page = b; drawList(); touch();
+};
+const oneWidth = (n, q, v) => { const p = Paper.page(ct()), w = Paper.widthsOf(Paper.sheetOf(p, n)), rest = 1 - w[q]; putWidths(p, n, w.map((x, i) => r1(i === q ? v : x / rest * (1 - v)))); };
 $('#paper').addEventListener('input', e => {
   const t = e.target, d = t.dataset;
   if (d.f) { ct().cover = t.checked; touch(); return; }
   if (t.type !== 'range') return;
   t.parentElement.querySelector('output').textContent = t.value + d.u;
   if (d.r) setPage({ [d.r]: +t.value });
-  if (d.w) { oneWidth(+d.w, t.value / 100); touch(); }
+  if (d.w) { oneWidth(+d.sh || 0, +d.w, t.value / 100); touch(); }
   if (d.t) { setTall(+t.closest('fieldset').dataset.i + 1, t.value / 100); touch(); }
   if (d.m) { const n = +t.closest('fieldset').dataset.i + 1, v = t.value * Paper.MM; if (d.m === 'w') setImg(n, v); else setImg(n, null, v); touch(); }
   if (d.s) { ct().items[t.closest('fieldset').dataset.i][d.s] = +t.value; touch(); }
@@ -642,9 +655,10 @@ $('#paper').addEventListener('click', e => {
     drawList(); drawPaper(); touch(); $(`#paper [data-i="${i}"] [data-a="${d.a}"]${d.v ? `[data-v="${d.v}"]` : ''}`)?.focus(); return;
   }
   if (d.pre) { const [paper, land, per, , cols = 0] = PRESETS[d.pre]; setPage({ paper, land: !!land, per, cols }); }
+  if (d.each) setEach(+d.each, +d.v); if (b.id === 'p-same') setPage({ per: Paper.page(ct()).per });
   if (d.p) setPage({ [d.p]: d.p === 'paper' ? d.v : d.p === 'land' ? d.v === '1' : +d.v });
-  if (b.id === 'p-reset') { const old = clone(ct()), c = ct(); setPage({ size: 100, text: 100, margin: 5, gap: 5 }); delete c.page.widths; for (const it of c.items) for (const k of ['size', 'room', 'tall', 'fill', 'st', 'pz']) delete it[k]; touch(); toast('크기와 여백을 되돌렸습니다.', () => { c.page = old.page; c.items = old.items; all(); touch(); }); }
-  drawPaper(); (b.id ? $('#' + b.id) : d.pre ? $(`#paper [data-pre="${d.pre}"]`) : $(`#paper [data-p="${d.p}"][data-v="${d.v}"]`))?.focus();
+  if (b.id === 'p-reset') { const old = clone(ct()), c = ct(); setPage({ size: 100, text: 100, margin: 5, gap: 5 }); delete c.page.widths; delete c.page.wide; for (const it of c.items) for (const k of ['size', 'room', 'tall', 'fill', 'st', 'pz']) delete it[k]; touch(); toast('크기와 여백을 되돌렸습니다.', () => { c.page = old.page; c.items = old.items; all(); touch(); }); }
+  drawPaper(); (b.id ? $('#' + b.id) : d.each ? $(`#paper [data-each="${d.each}"][data-v="${d.v}"]`) : d.pre ? $(`#paper [data-pre="${d.pre}"]`) : $(`#paper [data-p="${d.p}"][data-v="${d.v}"]`))?.focus();
 });
 $('#modes').onclick = e => { const m = e.target.dataset.m; if (!m) return; for (const b of $('#modes').children) b.setAttribute('aria-pressed', b === e.target); $('#songs').hidden = m !== 'songs'; $('#paper').hidden = m !== 'paper'; if (m === 'paper') drawPaper(); };
 
@@ -757,7 +771,7 @@ const show = (html, small) => { dlg.className = small ? 'small' : ''; dlg.innerH
 const close = () => { ctl?.abort(); draft = null; dlg.close(); };
 dlg.addEventListener('cancel', e => { e.preventDefault(); if (draft?.dirty) toast('저장하지 않은 내용이 있습니다. 저장이나 취소를 눌러 주세요.'); else close(); });
 const addItem = id => { const it = item(id), last = rowsOf().pop();
-  if (addCol && nCols() > 1) { it.col = addCol; if (last?.length >= Paper.page(ct()).per) it.join = true; for (const o of last || []) if (o.col === addCol) { delete o.tall; delete o.fill; } toast(`${addCol}단에 넣었습니다.`); }
+  if (addCol && nCols() > 1) { it.col = addCol; if (last?.length >= Paper.capOf(Paper.page(ct()), rowsOf().length - 1)) it.join = true; for (const o of last || []) if (o.col === addCol) { delete o.tall; delete o.fill; } toast(`${addCol}단에 넣었습니다.`); }
   ct().items.push(it); S.open = it.id; drawList(); touch(); };
 
 $('#addcol').onclick = e => { const v = e.target.dataset.v; if (v === undefined) return; addCol = +v; for (const b of $('#addcol').querySelectorAll('button')) b.setAttribute('aria-pressed', b === e.target); };
@@ -1264,7 +1278,7 @@ const contiIn = (c, ids) => {
   const p = c.page && typeof c.page === 'object' ? c.page : null, W = p && Array.isArray(p.widths) && p.widths.length <= 6 && p.widths.every(w => num(w, 1, 1e4)) ? p.widths : undefined;
   return tidy({
     title: str(c.title), date: /^\d{4}-\d\d-\d\d$/.test(c.date) ? c.date : '', leader: str(c.leader), memo: str(c.memo, 2000), cover: !!c.cover, at: Date.now(), picks: c.picks ? picksIn(c.picks) : undefined,
-    page: Paper.page(p ? { page: tidy({ paper: p.paper === 'A4' ? 'A4' : 'A3', land: !!p.land, per: Math.round(num(p.per, 1, 6) ?? 4), cols: Math.round(num(p.cols, 0, 6) ?? 0), size: num(p.size, 50, 200), text: num(p.text, 50, 200), mv: p.mv ? 1 : undefined, margin: num(p.margin, 0, 40), gap: num(p.gap, 0, 40), widths: W }) } : { layout: str(c.layout) }),
+    page: Paper.page(p ? { page: tidy({ each: Array.isArray(p.each) && p.each.some(Boolean) ? p.each.slice(0, 40).map(v => Math.round(num(v, 0, 6) ?? 0)) : undefined, wide: p.wide && typeof p.wide === 'object' ? (e => e.length ? Object.fromEntries(e) : undefined)(Object.entries(p.wide).filter(([i, w]) => /^\d{1,2}$/.test(i) && Array.isArray(w) && w.length <= 6 && w.every(x => num(x, 1, 1e4))).slice(0, 40)) : undefined, paper: p.paper === 'A4' ? 'A4' : 'A3', land: !!p.land, per: Math.round(num(p.per, 1, 6) ?? 4), cols: Math.round(num(p.cols, 0, 6) ?? 0), size: num(p.size, 50, 200), text: num(p.text, 50, 200), mv: p.mv ? 1 : undefined, margin: num(p.margin, 0, 40), gap: num(p.gap, 0, 40), widths: W }) } : { layout: str(c.layout) }),
     items: (Array.isArray(c.items) ? c.items : []).filter(i => i && Object.hasOwn(ids, i.song)).slice(0, 40).map(i => ({ id: uid(), song: ids[i.song], key: Core.key(str(i.key))?.name || S.songs[ids[i.song]].key, form: str(i.form, 400), note: str(i.note, 2000), view: VIEWS.some(([v]) => v === i.view) ? i.view : 'staff', size: num(i.size, 50, 200), room: num(i.room, 10, 400), tall: num(i.tall, 0, 100), fill: i.fill ? true : undefined, col: Math.round(num(i.col, 0, 6) ?? 0) || undefined, join: i.join ? true : undefined, st: num(i.st, .02, 50), pz: num(i.pz, .02, 1), bars: keepIn(i.bars), lines: keepIn(i.lines), crop: cropIn(i.crop, S.songs[ids[i.song]]?.images || []), verses: Array.isArray(i.verses) && i.verses.length ? i.verses.filter(v => Number.isInteger(v) && v > 0 && v < 10).slice(0, 9) : undefined, formAll: typeof i.formAll === 'string' ? str(i.formAll, 400) : undefined }))
   });
 };

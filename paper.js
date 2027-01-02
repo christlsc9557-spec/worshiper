@@ -553,9 +553,11 @@ const Paper = (() => {
     const rest = Math.max(1 - set, auto.length * .15), raw = col.map(u => u.tall || rest * u.room / aw), sum = raw.reduce((a, b) => a + b, 0);
     return raw.map(v => sum > 1 ? v / sum : v);
   };
+  // each: 쪽마다 따로 정한 곡 수(0이면 per를 따른다). wide: 단 수가 다른 쪽에서 따로 정한 단의 가로
+  const capOf = (P, i) => P.each?.[i] || P.per, sheetOf = (P, i) => ({ ...P, per: capOf(P, i), widths: P.wide?.[i]?.length === colsOf({ ...P, per: capOf(P, i) }) ? P.wide[i] : P.widths });
   const widthsOf = P => { const n = colsOf(P), w = P.widths?.length === n ? P.widths : Array(n).fill(1), t = w.reduce((a, b) => a + b, 0); return w.map(v => v / t); };
   // 곡을 장마다 나눈다. join이 켜진 곡은 장이 차 있어도 앞 장에 함께 들어간다.
-  const split = (units, per) => { const out = []; for (const u of units) { const last = out[out.length - 1]; if (!last || (last.length >= per && !u.join)) out.push([u]); else last.push(u); } return out; };
+  const split = (units, P) => { const out = []; for (const u of units) { const last = out[out.length - 1]; if (!last || (last.length >= capOf(P, out.length - 1) && !u.join)) out.push([u]); else last.push(u); } return out; };
   // 단을 고른 곡(col)은 그 단에, 나머지는 빈 단부터 차례로 채운다.
   const columns = (part, per, cols) => {
     const own = u => u.col >= 1 && u.col <= cols, set = Array(cols).fill(0), auto = Array(cols).fill(0);
@@ -568,11 +570,11 @@ const Paper = (() => {
     return out;
   };
   const place = (ct, units) => {
-    const P = page(ct), [a, b] = SIZE[P.paper] || SIZE.A3, cols = colsOf(P), per = P.per, ws = widthsOf(P);
+    const P = page(ct), [a, b] = SIZE[P.paper] || SIZE.A3;
     const L = { w: Math.round((P.land ? b : a) * MM), h: Math.round((P.land ? a : b) * MM), m: P.margin * MM, paper: P.paper, land: P.land };
-    const g = P.gap * MM, top = L.m + 42, H = L.h - top - L.m, all = L.w - L.m * 2 - g * (cols - 1), sheets = [];
-    for (const part of split(units, per)) {
-      const boxes = [], C = columns(part, per, cols); let x = L.m;
+    const g = P.gap * MM, top = L.m + 42, H = L.h - top - L.m, sheets = [], side = [], lay = i => { const Q = sheetOf(P, i), cols = colsOf(Q); return { per: Q.per, cols, ws: widthsOf(Q), all: L.w - L.m * 2 - g * (cols - 1) }; };
+    for (const [i, part] of split(units, P).entries()) {
+      const { per, cols, ws, all } = side[i] = lay(i), boxes = [], C = columns(part, per, cols); let x = L.m;
       for (let q = 0; q < cols; q++) {
         const col = C[q], free = H - g * (col.length - 1), sh = share(col); let y = top;
         col.forEach((u, r) => { boxes.push({ u, q, r, share: sh[r], free, x, y, w: all * ws[q], h: free * sh[r] }); y += free * sh[r] + g; });
@@ -580,12 +582,13 @@ const Paper = (() => {
       }
       sheets.push(boxes);
     }
-    return { L, P, ws, g, top, H, all, sheets };
+    if (!side.length) side.push(lay(0));
+    return { L, P, g, top, H, side, sheets };
   };
 
   const render = async (ct, items) => {
     await Promise.all([document.fonts.load('400 16px "IBM Plex Sans KR"', '가'), document.fonts.load('700 16px "IBM Plex Sans KR"', '가')]).catch(() => {});
-    const per = page(ct).per, pages = [];
+    const P0 = page(ct), per = P0.each?.some(Boolean) ? 0 : P0.per, pages = [];
     const units = [];
     items.forEach((it, i) => {
       if (per === 1 && it.view === 'image' && it.imgs?.length > 1) it.imgs.forEach((g, j) => units.push({ ...it, n: i + 1, imgs: [g], tags: [it.tags?.[j]], join: it.join && !j }));
@@ -606,5 +609,5 @@ const Paper = (() => {
     }
     return { pages, L, units };
   };
-  return { MM, tint, page, colsOf, widthsOf, split, columns, place, imgFit, barsOf, rows, verses, pickVerses, chartVerses, pickLines, pickBars, strips, partsOf, setParts, guessParts, render, checkBars, engrave, loadImg, dateText };
+  return { MM, tint, page, colsOf, capOf, sheetOf, widthsOf, split, columns, place, imgFit, barsOf, rows, verses, pickVerses, chartVerses, pickLines, pickBars, strips, partsOf, setParts, guessParts, render, checkBars, engrave, loadImg, dateText };
 })();

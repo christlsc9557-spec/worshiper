@@ -160,3 +160,5 @@ fieldset .stack{clear:both;padding:4px 0 6px}fieldset .stack .acts:empty{display
 #t-pic{position:relative;cursor:crosshair;user-select:none;-webkit-user-select:none}#t-img{display:block;width:100%;background:#fff}
 #t-pic .tag{translate:-50% -50%;pointer-events:auto;cursor:grab;touch-action:none;font-size:18px;padding:3px 11px}
 .pal [style]{background:var(--c);color:#1b1416;font-weight:700}#t-pal [aria-pressed=true]{outline:3px solid #6a1733;outline-offset:2px}#t-pal{padding:5px}
+
+.each{display:grid;gap:6px}.each>p{margin:0}.each>div{display:grid;grid-template-columns:84px 1fr;align-items:center;gap:8px}.each span{font-weight:700}.each small{display:block;font-weight:400;font-size:13px}.each .link{justify-self:start}
